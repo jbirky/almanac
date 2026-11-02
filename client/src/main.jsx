@@ -42,6 +42,18 @@ addEventListener('dragover', (e) => {
   e.dataTransfer.dropEffect = 'none';
 });
 
+// While something is dragged over the page, figures' frames (Figure.jsx) let it through to the
+// note around them, so a block can be dropped above or below one, and a file dropped on one goes
+// into the note rather than into the figure. dragenter comes again as it moves, should a
+// dragleave out of the window have come early. A drag that began in a figure's page ends there,
+// unheard here, so the first mouse move or press after it (none come during a drag) ends it too.
+const dragging = (on) => document.documentElement.classList.toggle('dragging', on);
+addEventListener('dragenter', () => dragging(true), true);
+addEventListener('dragleave', (e) => !e.relatedTarget && dragging(false), true);
+for (const type of ['dragend', 'drop', 'mousemove', 'pointerdown']) {
+  addEventListener(type, () => document.documentElement.classList.contains('dragging') && dragging(false), true);
+}
+
 // Ask the browser not to evict local data under storage pressure (best effort; the server
 // keeps a full copy either way).
 navigator.storage?.persist?.().catch(() => {});

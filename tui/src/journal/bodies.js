@@ -49,7 +49,7 @@ export function createBodies(replica) {
       }
       replica.act('applyBodyUpdate', noteId, update);
       const now = linksInDoc(doc);
-      for (const kind of ['embed', 'label']) {
+      for (const kind of ['embed', 'label', 'mention']) {
         if (JSON.stringify(now[kind]) !== JSON.stringify(links[kind])) replica.act('syncBodyLinks', noteId, kind, now[kind]);
       }
       links = now;

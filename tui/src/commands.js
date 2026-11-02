@@ -1,8 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { journalId, localDate, matchCategory, newId, parseCapture, shortDay } from '@almanac/shared';
+import * as Y from 'yjs';
+import {
+  FIGURE_NODE,
+  MATCH_END,
+  MATCH_START,
+  eventTime,
+  fullDay,
+  isFigureFile,
+  journalId,
+  localDate,
+  matchCategory,
+  newId,
+  parseCapture,
+  shortDay,
+} from '@almanac/shared';
+import { prepareFigure } from './figures.js';
 import { ImageError, altText, prepareImage } from './images.js';
 import { appendBlocks, appendLines, element } from './journal/doc.js';
+import { journalMarkdown, taskLine } from './journal/markdown.js';
+import { groupTasks } from './views/tasks.js';
 
 // A task from a line such as "submit abstract fri #paper", read as the web's task box reads it:
 // the first #word is its category (one in use whatever its case, else a new one) and the first
@@ -41,12 +58,13 @@ export function logText(replica, text, date = localDate()) {
   return date;
 }
 
-// Image files at the end of a day's journal, for `almanac attach`, each made ready as the web
-// makes an image dropped on a note: kept as it is if it's small, else made smaller. All are read
-// before any is added, so one that can't be adds none. Returns what was added, each { name, alt,
-// width, height, size, smaller }.
-export async function attachFiles(replica, files, date = localDate()) {
-  const images = [];
+// Image files, and .html files as figures, at the end of a day's journal, for `almanac attach`,
+// each made ready as the web makes one dropped on a note: an image kept as it is if it's small,
+// else made smaller; a figure with the scripts it loads from the web written in. All are read
+// before any is added, so one that can't be adds none. Returns what was added, each { name, size }
+// and, for an image, { alt, width, height, smaller }, for a figure, { figure: true, title, linked }.
+export async function attachFiles(replica, files, date = localDate(), { fetchText } = {}) {
+  const added = [];
   for (const file of files) {
     const name = path.basename(file);
     let bytes;
@@ -55,12 +73,85 @@ export async function attachFiles(replica, files, date = localDate()) {
     } catch (err) {
       throw new ImageError(err.code === 'ENOENT' ? `There’s no file ${file}.` : `Couldn’t read ${file}: ${err.message}`);
     }
-    images.push({ ...(await prepareImage(bytes, name)), name, alt: altText(name), id: newId() });
+    const id = newId();
+    if (isFigureFile(name)) added.push({ ...(await prepareFigure(bytes, name, { fetchText })), name, figure: true, id });
+    else added.push({ ...(await prepareImage(bytes, name)), name, alt: altText(name), id });
   }
-  for (const image of images) replica.act('addFile', image.id, image.type, image.bytes);
-  const blocks = images.map((i) => element('image', { file: i.id, alt: i.alt, width: i.width, height: i.height }));
+  return appendFiles(replica, added, date);
+}
+
+// A figure from its page's HTML, as text, at the end of a day's journal: the scripts it loads
+// from the web written into it, as `almanac attach` does a file. `title`, if given, names it in
+// place of the page's <title>. Returns { name, title, size, linked, figure: true }.
+export async function addFigure(replica, html, { date = localDate(), title, name = 'figure.html', fetchText } = {}) {
+  if (!html?.trim()) throw new Error('Nothing to add: the figure needs its page’s HTML.');
+  const figure = await prepareFigure(Buffer.from(html, 'utf8'), name, { fetchText });
+  const [added] = appendFiles(replica, [{ ...figure, title: title?.trim() || figure.title, name, figure: true, id: newId() }], date);
+  return added;
+}
+
+// Saves prepared files to sync and puts their blocks at the end of a day's journal.
+function appendFiles(replica, added, date) {
+  for (const file of added) replica.act('addFile', file.id, file.type, file.bytes);
+  const blocks = added.map((f) =>
+    f.figure ? element(FIGURE_NODE, { file: f.id, title: f.title }) : element('image', { file: f.id, alt: f.alt, width: f.width, height: f.height }),
+  );
   replica.bodies.edit(journalId(date), () => replica.act('ensureJournal', date), (session) => appendBlocks(session.fragment, blocks));
-  return images.map(({ name, alt, width, height, bytes, smaller }) => ({ name, alt, width, height, size: bytes.length, smaller }));
+  return added.map(({ id, type, bytes, ...rest }) => ({ ...rest, size: bytes.length }));
+}
+
+// What a running TUI does for other processes (copy.js): the shell's commands, and the MCP
+// server's writes. Each request is { cmd, ... }.
+export const requestHandler = (replica) => async (request) => {
+  if (request.cmd === 'add') return { task: addTask(replica, request.text, request.due ?? null) };
+  if (request.cmd === 'log') return { date: logText(replica, request.text, request.date) };
+  if (request.cmd === 'attach') return { images: await attachFiles(replica, request.files, request.date) };
+  if (request.cmd === 'figure') return { figure: await addFigure(replica, request.html, { date: request.date, title: request.title }) };
+  if (request.cmd === 'sync') return { status: await replica.sync() };
+  throw new Error(`Unknown request ${request.cmd}. The Almanac open in another terminal may be older than this one; restart it.`);
+};
+
+// A day as text, for reading it whole (the MCP server's read_day): its events, its Due panel
+// and its journal, in Markdown.
+export function dayText(queries, date, today = localDate()) {
+  const out = [`# ${fullDay(date, today)}${date === today ? ' (today)' : ''} · ${date}`];
+  const events = queries.dayEvents(date);
+  if (events.length) {
+    out.push('', '## Events');
+    for (const e of events) out.push(`- ${eventTime(e, date)} ${e.title ?? '(No title)'}${e.location ? ` · ${e.location}` : ''}`);
+  }
+  const { due, overdue, finished } = queries.dayTasks(date, today);
+  const tasks = (heading, list) => list.length && out.push('', heading, ...list.map((t) => taskLine(t, today)));
+  tasks(`## Due ${date === today ? 'today' : `on ${shortDay(date, today)}`}`, due);
+  tasks('## Overdue', overdue);
+  tasks('## Also finished this day', finished);
+  if (!due.length && !overdue.length) out.push('', `Nothing due ${date === today ? 'today' : 'this day'}.`);
+  const state = queries.body(journalId(date));
+  let journal = '';
+  if (state) {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, state);
+    const labels = new Map(queries.labels().map((l) => [l.id, l.name]));
+    journal = journalMarkdown(doc, { task: (id) => queries.task(id), label: (id) => labels.get(id), today });
+    doc.destroy();
+  }
+  out.push('', '## Journal', '', journal || '(Nothing written.)');
+  return out.join('\n');
+}
+
+// Every open task, grouped by category in the list's order, as text.
+export function taskListText(queries, today = localDate()) {
+  const { groups } = groupTasks(queries.openTasks(), queries.categoryOrder());
+  if (!groups.length) return 'No open tasks.';
+  return groups.map(({ name, tasks }) => [`## ${name || 'No category'}`, ...tasks.map((t) => taskLine(t, today))].join('\n')).join('\n\n');
+}
+
+// The days whose journal, or one of whose tasks, matches `text`, newest first, each with the
+// words around the match, the match in bold.
+export function searchText(queries, text, limit = 20) {
+  const days = queries.search(text, limit);
+  if (!days.length) return `Nothing matches “${text}”.`;
+  return days.map((d) => `- ${d.date}: ${d.snippet.replaceAll(MATCH_START, '**').replaceAll(MATCH_END, '**').replace(/\s+/g, ' ').trim()}`).join('\n');
 }
 
 // "1.2 MB", "340 KB".

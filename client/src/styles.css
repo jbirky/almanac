@@ -1024,8 +1024,9 @@ main {
 
 /* Day page */
 
+/* As wide as Settings says (--page-width, lib/settings.js), but never wider than the pane */
 .day-page {
-  max-width: 960px;
+  max-width: var(--page-width, 960px);
   margin: 0 auto;
   padding: 40px 32px 120px;
   font-size: 16px;
@@ -1358,6 +1359,111 @@ main {
   border-bottom: 1px dotted var(--muted);
 }
 
+/* Links to another day or a notes box: [[ and a picker, then where it goes, as a link. */
+.note-link-wrap {
+  position: relative;
+}
+
+.note-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.note-link.missing {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.note-link-brackets {
+  color: var(--muted);
+}
+
+.link-picker {
+  width: min(340px, calc(100vw - 48px));
+  font-weight: 400;
+  font-style: normal;
+}
+
+.link-options {
+  display: flex;
+  flex-direction: column;
+}
+
+.link-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.link-option.active {
+  background: var(--chip);
+}
+
+/* A day has no label: a ring where a box's dot would be. */
+.link-day {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+}
+
+.link-snippet,
+.link-none {
+  color: var(--muted);
+}
+
+.link-none {
+  padding: 4px 8px;
+}
+
+/* The days that link here: under a day's name, and beside a box's label. */
+.backlinks,
+.box-backlinks {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.backlinks {
+  display: block;
+  margin-top: 4px;
+}
+
+.backlinks a,
+.box-backlinks a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.backlinks a:hover,
+.box-backlinks a:hover {
+  color: var(--accent);
+}
+
+.box-backlinks {
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What a link opened the day at, marked for a moment. */
+.note-box[data-focused],
+.note-link-wrap[data-focused] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+
 /* Equations: $x^2$ in a line, $$...$$ on one of its own. A click shows the LaTeX to edit. */
 .math {
   position: relative;
@@ -1421,6 +1527,67 @@ main {
   font-size: 13px;
   line-height: 1.4;
   text-align: center;
+}
+
+/* A figure: an HTML page in a sandboxed frame (Figure.jsx), under a bar with its title that
+   selects it and drags it */
+.figure-block {
+  margin: 0.8em 0;
+}
+
+.figure-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 2px 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+  cursor: grab;
+  user-select: none;
+}
+
+.figure-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.figure-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.figure-frame {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+}
+
+.figure-waiting {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: none;
+}
+
+.figure-block.selected .figure-frame,
+.figure-block.selected .figure-waiting {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.figure-block.selected .figure-head {
+  color: var(--accent);
+}
+
+/* While something is dragged, it passes over figures to the note (main.jsx) */
+.dragging .figure-frame {
+  pointer-events: none;
 }
 
 /* Messages such as "Only images can go in notes", at the bottom of the page */
@@ -1890,11 +2057,25 @@ main {
 }
 
 /* "Edit label" on a label's page, with the editor under it */
+/* Beside a label's name: which way its days run, and "Edit label", under it when they don't fit */
+.label-page .day-header-main {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.label-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
 .edit-label {
   position: relative;
   flex: none;
 }
 
+.day-order,
 .edit-label > button {
   border: 1px solid var(--line);
   padding: 2px 10px;
@@ -1902,6 +2083,19 @@ main {
   color: var(--muted);
 }
 
+.day-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 8px;
+}
+
+.day-order svg {
+  width: 14px;
+  height: 14px;
+}
+
+.day-order:hover,
 .edit-label > button:hover,
 .edit-label > button[aria-expanded='true'] {
   background: var(--panel);
@@ -1955,6 +2149,91 @@ main {
   font-size: 13px;
   font-weight: 650;
   color: var(--muted);
+}
+
+/* Settings keeps its own width, so the page width slider doesn't move under the pointer */
+.day-page.settings-page {
+  max-width: 960px;
+}
+
+.width-control {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 4px 12px;
+  max-width: 560px;
+}
+
+.width-control label {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.width-control output {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.width-control input {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 4px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.width-ends {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The journal's pane on this screen, and the page in it */
+.width-preview {
+  display: flex;
+  justify-content: center;
+  max-width: 560px;
+  height: 84px;
+  margin: 14px 0 10px;
+  padding: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.width-preview-page {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 4%;
+  border-radius: 4px;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--line);
+  transition: width 0.12s ease-out;
+}
+
+.width-preview-line {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--muted);
+  opacity: 0.45;
+}
+
+.width-reset {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .width-preview-page {
+    transition: none;
+  }
 }
 
 /* The radio buttons themselves stay out of sight; their labels show the choice */

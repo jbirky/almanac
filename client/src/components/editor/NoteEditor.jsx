@@ -8,8 +8,9 @@ import { Placeholder } from '@tiptap/extensions';
 import { BODY_FIELD, NOTE_BOX, linksInDoc } from '@almanac/shared';
 import { action, onChange, query } from '../../lib/db.js';
 import { useQuery } from '../../lib/hooks.js';
-import { LegacyItemRef } from './LegacyItemRef.js';
+import { FigureBlock } from './Figure.jsx';
 import { ImageBlock } from './Image.jsx';
+import { NoteLink } from './Link.jsx';
 import { BlockEquation, InlineEquation } from './Math.jsx';
 import { NoteBox, addNoteBox, resolveLabel } from './NoteBox.jsx';
 import { TaskBlock } from './TaskBlock.jsx';
@@ -47,7 +48,7 @@ export function useBodyDoc(noteId, ensure) {
       buffer = [];
       action.applyBodyUpdate(noteId, update);
       const now = linksInDoc(ydoc);
-      for (const kind of ['embed', 'label']) {
+      for (const kind of ['embed', 'label', 'mention']) {
         if (JSON.stringify(now[kind]) !== JSON.stringify(links[kind])) action.syncBodyLinks(noteId, kind, now[kind]);
       }
       links = now;
@@ -112,10 +113,11 @@ export function journalExtensions({ doc, placeholder, day, resolveLabel: labelFo
     Placeholder.configure({ placeholder, includeChildren: true, showOnlyCurrent: false }),
     NoteBox.configure({ resolveLabel: labelFor, day }),
     TaskBlock.configure({ day, onCreate }),
-    LegacyItemRef,
+    NoteLink,
     InlineEquation,
     BlockEquation,
     ImageBlock,
+    FigureBlock,
   ];
 }
 

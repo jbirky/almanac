@@ -334,6 +334,36 @@ describe('what the terminal writes, opened in the web editor', () => {
     expect(shown.content[1].attrs).toEqual({ file: 'file-1', alt: 'light curve', width: 320, height: 200 });
   });
 
+  it('figures attached at the end of a day, as `almanac attach` puts an .html file', async () => {
+    const w = journal((j) => {
+      j.begin();
+      j.type('Kernels:');
+      j.edit(() => appendBlocks(j.fragment, [element('figure', { file: 'file-page', title: 'Latitude Band Kernels' })]));
+    });
+    const shown = await expectLoadsAsWritten(w.doc);
+    expect(shown.content.map((b) => b.type)).toEqual(['paragraph', 'figure', 'paragraph']);
+    expect(shown.content[1].attrs).toEqual({ file: 'file-page', title: 'Latitude Band Kernels' });
+  });
+
+  it('links to a box and to a day, put in place of the [[ typed for them', async () => {
+    const w = journal((j) => {
+      j.begin();
+      expect(j.type('See [[')).toMatchObject({ link: true });
+      j.edit(() => edits.insertLink(j.at.el, j.at.offset, 'box:2026-10-27/box-1', 'meeting · Tue, Oct 27'));
+      j.type(' and [[');
+      j.edit(() => edits.insertLink(j.at.el, j.at.offset, 'day:2026-10-26', 'Mon, Oct 26'));
+      j.type('.');
+    });
+    const shown = await expectLoadsAsWritten(w.doc);
+    expect(shown.content[0].content).toEqual([
+      { type: 'text', text: 'See ' },
+      { type: 'itemRef', attrs: { id: 'box:2026-10-27/box-1', label: 'meeting · Tue, Oct 27' } },
+      { type: 'text', text: ' and ' },
+      { type: 'itemRef', attrs: { id: 'day:2026-10-26', label: 'Mon, Oct 26' } },
+      { type: 'text', text: '.' },
+    ]);
+  });
+
   it('writing in a box shown away from its day (pinned, or by label), which stays in the box', async () => {
     const day = journal((j) => {
       j.begin();

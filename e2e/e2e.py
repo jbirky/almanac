@@ -443,11 +443,24 @@ with sync_playwright() as p:
     expect(overview.get_by_role("region", name="meeting", exact=True).locator(".task-row", has_text="Print the draft")).to_be_visible(timeout=5000)
     page.wait_for_timeout(1200)
     page.screenshot(path=f"{OUT}/{BROWSER}-7-by-label.png")
+    # The days run the other way at a click, in this browser, through a reload.
+    order = page.locator(".day-order")
+    expect(order).to_have_text("Newest first")
+    order.click()
+    expect(order).to_have_text("Oldest first")
+    expect(sections.locator("h2")).to_have_text([re.compile("^Today"), re.compile("^Tomorrow")])
+    page.reload()
+    if BROWSER == "webkit":
+        wait_synced(page)
+    expect(sections.locator("h2")).to_have_text([re.compile("^Today"), re.compile("^Tomorrow")])
+    expect(order).to_have_text("Oldest first")
+    order.click()
+    expect(sections.locator("h2")).to_have_text([re.compile("^Tomorrow"), re.compile("^Today")])
     sections.nth(0).locator("h2 button").click()
     expect(page.locator(".kicker")).to_have_text("Tomorrow")
     expect(page.locator(".note-box")).to_contain_text("Advisor check-in: bring the draft")
     expect(page.locator(".note-box .task-block-title")).to_have_value("Print the draft")
-    step("'By label' shows the label used last, one section per day, newest first; a box edited there is the day's own")
+    step("'By label' shows the label used last, one section per day, newest first or, at a click, oldest first; a box edited there is the day's own")
 
     views.get_by_role("link", name="By label").click()
     tabs.get_by_role("link", name="lecture").click()
@@ -644,8 +657,19 @@ with sync_playwright() as p:
       return missing;
     }""")
     assert missing == [], f"fonts not loading: {missing}"
+    # How wide the journal gets: its pages, not this one, which stays put under the slider.
+    width = page.get_by_label("How wide a journal page can get")
+    page_width = "document.documentElement.style.getPropertyValue('--page-width')"
+    expect(width).to_have_value("960")
+    settings_box = page.locator(".settings-page").bounding_box()
+    width.fill("680")
+    expect(page.locator(".width-setting output")).to_have_text("680 pixels")
+    assert page.evaluate(page_width) == "680px"
+    assert page.locator(".settings-page").bounding_box() == settings_box
     page.screenshot(path=f"{OUT}/{BROWSER}-13-settings.png", full_page=True)
     page.reload()
+    expect(width).to_have_value("680")
+    assert page.evaluate(page_width) == "680px"
     expect(page.get_by_role("radio", name="Ocean", exact=True)).to_be_checked()
     expect(html).to_have_attribute("data-mode", "dark")
     expect(html).to_have_attribute("data-font", "garamond")
@@ -656,7 +680,20 @@ with sync_playwright() as p:
     assert page.evaluate("Object.keys(document.documentElement.dataset)") == []
     views.get_by_role("link", name="By day").click()
     expect(page.locator(".kicker")).to_have_text("Today")
-    step("Settings switch light or dark, the color scheme and the font at once (each of the 13 fonts loads), keep them through a reload, in this browser only")
+    assert round(page.locator(".day-page").bounding_box()["width"]) == 680
+    views.get_by_role("link", name="Settings").click()
+    width.fill("1600")
+    expect(page.locator(".width-setting output")).to_have_text("Full width")
+    expect(page.locator(".width-setting .subtle")).to_contain_text("so the page fills it")
+    views.get_by_role("link", name="By label").click()
+    expect(page.locator(".label-page h1")).to_be_visible()
+    assert round(page.locator(".label-page").bounding_box()["width"]) == page.evaluate("document.querySelector('main').clientWidth")
+    views.get_by_role("link", name="Settings").click()
+    page.get_by_role("button", name="Back to 960 pixels").click()
+    assert page.evaluate(page_width) == ""
+    views.get_by_role("link", name="By day").click()
+    expect(page.locator(".kicker")).to_have_text("Today")
+    step("Settings switch light or dark, the color scheme, the font and the journal's width at once (each of the 13 fonts loads), keep them through a reload, in this browser only")
 
     # Equations: $...$ in a line, $$...$$ on a line of its own.
     page.locator(f'.heatmap .cell[data-date="{local_date(page, -2)}"]').click()
@@ -756,7 +793,7 @@ with sync_playwright() as p:
     expect(page.locator(".prose > *").nth(4).locator("img")).to_have_attribute("alt", "light curve")
     expect(images).to_have_count(4)
     page.evaluate(add_file, {"how": "drop", "name": "notes.txt", "type": "text/plain", "x": line["x"] + 10, "y": line["y"] + 5})
-    expect(page.locator(".notice")).to_have_text(re.compile("Only images can go in notes"))
+    expect(page.locator(".notice")).to_have_text(re.compile("Only images and HTML figures can go in notes"))
     expect(images).to_have_count(4)
     page.screenshot(path=f"{OUT}/{BROWSER}-15-images.png")
     page.wait_for_timeout(1200)

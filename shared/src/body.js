@@ -1,4 +1,6 @@
 import * as Y from 'yjs';
+import { FIGURE_NODE } from './figures.js';
+import { LINK_NODE, parseLink } from './links.js';
 
 // The XML fragment TipTap's Collaboration extension edits.
 export const BODY_FIELD = 'default';
@@ -16,7 +18,7 @@ export function ydocText(doc) {
   return out.join('').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-// The notes boxes in a body, in order: each one's label id (or null) and plain text.
+// The notes boxes in a body, in order: each one's id and label id (or null), and plain text.
 export function noteBoxes(doc) {
   return doc
     .getXmlFragment(BODY_FIELD)
@@ -25,15 +27,31 @@ export function noteBoxes(doc) {
     .map((box) => {
       const out = [];
       walk(box, out);
-      return { label: box.getAttribute('label') ?? null, text: out.join('').trim() };
+      return { id: box.getAttribute('id') ?? null, label: box.getAttribute('label') ?? null, text: out.join('').trim() };
     });
 }
 
-// What a body links to, each list sorted: its task blocks ('embed') and the labels on its
-// notes boxes ('label'). Both editors keep a note's links to match (syncBodyLinks).
+// What a body links to, each list sorted: its task blocks ('embed'), the labels on its notes
+// boxes ('label'), and the days and boxes it links to ('mention', see links.js). Both editors
+// keep a note's links to match (syncBodyLinks).
 export function linksInDoc(doc) {
   const labels = new Set(noteBoxes(doc).map((box) => box.label).filter(Boolean));
-  return { embed: taskIdsInDoc(doc), label: [...labels].sort() };
+  return { embed: taskIdsInDoc(doc), label: [...labels].sort(), mention: linkIdsInDoc(doc) };
+}
+
+// The days and boxes a body links to, as link ids, sorted.
+export function linkIdsInDoc(doc) {
+  const ids = new Set();
+  const walkLinks = (parent) => {
+    for (const child of parent.toArray()) {
+      if (!(child instanceof Y.XmlElement)) continue;
+      const id = child.getAttribute('id');
+      if (child.nodeName === LINK_NODE && parseLink(id)) ids.add(id);
+      else walkLinks(child);
+    }
+  };
+  walkLinks(doc.getXmlFragment(BODY_FIELD));
+  return [...ids].sort();
 }
 
 // Ids of the task blocks in a body, sorted.
@@ -51,14 +69,14 @@ export function taskIdsInDoc(doc) {
   return [...ids].sort();
 }
 
-// Ids of the image files a body shows, sorted.
+// Ids of the files a body shows, its images' and its figures', sorted.
 export function fileIdsInDoc(doc) {
   const ids = new Set();
   const walkFiles = (parent) => {
     for (const child of parent.toArray()) {
       if (!(child instanceof Y.XmlElement)) continue;
       const file = child.getAttribute('file');
-      if (child.nodeName === 'image' && file) ids.add(file);
+      if ((child.nodeName === 'image' || child.nodeName === FIGURE_NODE) && file) ids.add(file);
       else walkFiles(child);
     }
   };

@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { render } from 'ink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
-import { BODY_FIELD, addDays, fullDay, journalId, localDate, shortDay } from '@almanac/shared';
+import { BODY_FIELD, addDays, fullDay, journalId, linkId, localDate, shortDay } from '@almanac/shared';
 import { ReplicaContext } from '../src/hooks.js';
 import { openReplica } from '../src/replica.js';
 import { width } from '../src/text.js';
@@ -51,10 +51,10 @@ function seededCopy() {
   return { paths, replica, ids, today };
 }
 
-function renderApp(replica, paths, { columns = 120, rows = 36 } = {}) {
+function renderApp(replica, paths, { columns = 120, rows = 36, props = {} } = {}) {
   const stdout = new FakeStdout(columns, rows);
   const stdin = new FakeStdin();
-  const ink = render(h(ReplicaContext.Provider, { value: replica }, h(App, { theme: makeTheme(), paths })), {
+  const ink = render(h(ReplicaContext.Provider, { value: replica }, h(App, { theme: makeTheme(), paths, ...props })), {
     stdout,
     stdin,
     stderr: new FakeStdout(),
@@ -573,5 +573,101 @@ describe('by label, pinned boxes, formulas and images', () => {
       await app.see('No display to open it on here');
       expect(fs.existsSync(`${paths.images}/file-plot.png`)).toBe(true);
     }
+  });
+});
+
+describe('figures', () => {
+  it('names a figure in place, and Enter saves its page to open in the browser when there’s no display', async () => {
+    const { replica, paths } = seededCopy();
+    const day = addDays(localDate(), -2);
+    replica.act('addFile', 'file-page', 'text/html', Buffer.from('<!doctype html><title>Kernels</title><p>Hi</p>'));
+    writeDay((...args) => replica.act(...args), day, (body, b) => b.element(body, 'figure', { file: 'file-page', title: 'Latitude Band Kernels' }));
+    const display = process.env.DISPLAY;
+    delete process.env.DISPLAY;
+    cleanups.push(() => display !== undefined && (process.env.DISPLAY = display));
+    const app = renderApp(replica, paths);
+    await app.see('Due today');
+    await app.press('[', '[');
+    await app.see('[figure] Latitude Band Kernels');
+    await app.cursorTo('journal', '[figure]');
+    await app.see('Enter open');
+    await app.press(KEYS.enter);
+    if (process.platform === 'linux' && !process.env.WAYLAND_DISPLAY) {
+      await app.see('No display to open it on here');
+      expect(fs.readFileSync(`${paths.figures}/file-page.html`, 'utf8')).toContain('<title>Kernels</title>');
+    }
+  });
+});
+
+describe('links between days', () => {
+  it('offers the latest days and their boxes, a day named, and the boxes under a label or with the words', () => {
+    const { replica, today } = seededCopy();
+    const yesterday = addDays(today, -1);
+    writeDay((...args) => replica.act(...args), yesterday, (body, b) => b.para(body, 'Quiet day.'));
+    const box = linkId(today, 'box-meeting');
+    const ids = (text) => replica.queries.linkOptions(text, today).map((o) => o.id);
+    expect(ids('')).toEqual([linkId(today), box, linkId(yesterday)]);
+    expect(ids('yesterday')).toEqual([linkId(yesterday)]);
+    expect(ids('today meeting')).toEqual([box]);
+    expect(ids('meeting')).toEqual([box]);
+    expect(ids('TESS')).toEqual([box]);
+    expect(replica.queries.linkOptions('meeting', today)[0]).toMatchObject({ date: today, box: 'box-meeting', text: 'Group meeting with the TESS team' });
+    expect(replica.queries.linkTargets([box, linkId(today, 'gone'), linkId(yesterday), 'not-a-link'])).toEqual({
+      [box]: { date: today, box: 'box-meeting', label: 'label-meeting', missing: false },
+      [linkId(today, 'gone')]: { date: today, box: 'gone', label: null, missing: true },
+      [linkId(yesterday)]: { date: yesterday, box: null, label: null, missing: false },
+    });
+  });
+
+  it('links to a box with [[, follows it with f, shows the day it’s linked from, and comes back with Ctrl+O', async () => {
+    const { replica, paths, today } = seededCopy();
+    const yesterday = addDays(today, -1);
+    const app = renderApp(replica, paths);
+    await app.see('Due today');
+    await app.press('[');
+    await app.cursorTo('journal', 'Nothing written this day.');
+    await app.press('i', 'See [[');
+    await app.see('LINK');
+    await app.press('meeting');
+    await app.see(`meeting · ${shortDay(today, today)} — Group`);
+    await app.press(KEYS.enter, ' for the plan.', KEYS.escape);
+    await app.see(`See meeting · ${shortDay(today, today)} for the plan.`);
+    expect(storedDay(replica, yesterday)).toContain(`id="box:${today}/box-meeting"`);
+
+    await app.press('f');
+    await app.see('TODAY');
+    await vi.waitFor(() => expect(app.cursorLine('journal')).toContain('● meeting'));
+    await app.see(`● meeting  · linked from ${shortDay(yesterday, today)}`);
+    await app.press(KEYS.enter);
+    await app.see(`Open ${shortDay(yesterday, today)}, which links here`);
+    await app.press(KEYS.escape, KEYS.ctrlO);
+    await app.see('YESTERDAY');
+    await vi.waitFor(() => expect(app.cursorLine('journal')).toContain('See meeting'));
+
+    // Esc in the picker leaves the [[ as typed; a day links as a whole.
+    await app.press('o', 'Or [[', KEYS.escape);
+    await app.see('Or [[');
+    await app.press(KEYS.backspace, KEYS.backspace, '[[', 'today');
+    await app.see(`${shortDay(today, today)}, the whole day`);
+    await app.press(KEYS.enter, KEYS.escape);
+    await app.see(`Or ${shortDay(today, today)}`);
+    await app.press('t');
+    await app.see(`Linked from ${shortDay(yesterday, today)}`);
+    await vi.waitFor(() => expect(app.cursorLine('journal')).toContain('Linked from'));
+    await app.press(KEYS.enter);
+    await app.see('YESTERDAY');
+    await vi.waitFor(() => expect(app.cursorLine('journal')).toContain(`Or ${shortDay(today, today)}`));
+  });
+
+  it('hides the days that link here when the config says to', async () => {
+    const { replica, paths, today } = seededCopy();
+    const yesterday = addDays(today, -1);
+    const id = writeDay((...args) => replica.act(...args), yesterday, (body, b) => b.para(body, 'See ', { link: linkId(today), label: 'today' }));
+    replica.act('syncBodyLinks', id, 'mention', [linkId(today)]);
+    const shown = renderApp(replica, paths);
+    await shown.see(`Linked from ${shortDay(yesterday, today)}`);
+    const hidden = renderApp(replica, paths, { props: { showBacklinks: false } });
+    await hidden.see('Due today');
+    expect(hidden.frame()).not.toContain('Linked from');
   });
 });

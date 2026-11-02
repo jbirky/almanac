@@ -32,7 +32,7 @@ const isTyping = (el) => el instanceof Element && el.closest('input, textarea, [
 // panel slides over it on demand.
 export function App() {
   const today = useToday();
-  const { parts } = useRoute();
+  const { parts, params } = useRoute();
   const view = { label: 'label', settings: 'settings' }[parts[0]] ?? 'day';
   const labels = useQuery('labels');
   const label = view === 'label' ? pickLabel(labels, parts[1] && decodeURIComponent(parts[1])) : null;
@@ -43,6 +43,8 @@ export function App() {
   if (view === 'day' && routeDay !== lastDay) setLastDay(routeDay);
   if (label && label.id !== lastLabel) setLastLabel(label.id);
   const day = view === 'day' ? routeDay : lastDay;
+  // A link opens a day at a box, or a backlink at the link (#/2026-10-20?box=<id>, ?link=<id>).
+  const focus = params.get('box') ? { box: params.get('box') } : params.get('link') ? { link: params.get('link') } : null;
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [panelWidth, setPanelWidth] = useState(savedWidth);
   const addRef = useRef(null);
@@ -134,7 +136,7 @@ export function App() {
             onShowCalendar={showCalendar}
           />
         ) : (
-          <DayPage key={day} day={day} today={today} views={views} onSelect={select} onShowCalendar={showCalendar} />
+          <DayPage key={day} day={day} today={today} views={views} onSelect={select} onShowCalendar={showCalendar} focus={focus} />
         )}
       </main>
       <Notices />

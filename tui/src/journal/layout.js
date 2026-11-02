@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { BODY_FIELD, NOTE_BOX } from '@almanac/shared';
+import { BODY_FIELD, FIGURE_NODE, LINK_NODE, NOTE_BOX, parseLink } from '@almanac/shared';
 import { graphemes, piece, width } from '../text.js';
 
 // A day's journal, read from the same Yjs document TipTap edits in the browser, as the blocks
@@ -7,13 +7,15 @@ import { graphemes, piece, width } from '../text.js';
 //   { kind: 'text', style: 'paragraph' | 'heading' | 'code', level, inline, marker, indent, quote, editable }
 //   { kind: 'task', id }
 //   { kind: 'image', file, alt, width, height }
+//   { kind: 'figure', file, title }: an HTML page, which the web shows in place
 //   { kind: 'math', latex }
 //   { kind: 'rule' }
 //   { kind: 'box', id, label, blocks }: a notes box, holding blocks of its own
 // and has `el`, its element, and `key`, which stays the same while the element does. `inline` is
-// a list of { text, marks, from } and { math, from } (a formula in the line), `from` being where
-// it starts in the block; `marker` is a list item's "•" or "3.", `indent` how far its list is
-// nested, and `quote` how many quotes it's in. A block of a kind this version doesn't know shows
+// a list of { text, marks, from }, { math, from } (a formula in the line) and { text, link, from }
+// (a link to a day or a box, by its id), `from` being where it starts in the block; `marker` is
+// a list item's "•" or "3.", `indent` how far its list is nested, and `quote` how many quotes
+// it's in. A block of a kind this version doesn't know shows
 // as its text, and can't be written in.
 export function readJournal(doc) {
   return readBlocks(doc.getXmlFragment(BODY_FIELD).toArray(), {});
@@ -42,8 +44,12 @@ function inlineOf(element) {
     if (child instanceof Y.XmlElement) {
       if (child.nodeName === 'inlineMath') out.push({ math: child.getAttribute('latex') ?? '', from: at });
       else if (child.nodeName === 'hardBreak') out.push({ text: '\n', marks: {}, from: at, atom: true });
-      // An old [[link]] to a page shows its title.
-      else if (child.nodeName === 'itemRef') out.push({ text: child.getAttribute('label') || 'Untitled', marks: {}, from: at, atom: true });
+      // A link to a day or a box carries where it goes (see links.js); an old [[link]] to a page
+      // shows its title.
+      else if (child.nodeName === LINK_NODE) {
+        const id = child.getAttribute('id');
+        out.push({ text: child.getAttribute('label') || 'Untitled', marks: {}, from: at, atom: true, ...(parseLink(id) ? { link: id } : {}) });
+      }
       else out.push({ text: plainText(child), marks: {}, from: at, atom: true });
     }
     at += 1;
@@ -89,6 +95,8 @@ function readBlocks(nodes, at) {
         height: node.getAttribute('height') ?? null,
         ...own,
       });
+    } else if (name === FIGURE_NODE) {
+      blocks.push({ kind: 'figure', file: node.getAttribute('file') ?? null, title: node.getAttribute('title') ?? '', ...own });
     } else if (name === NOTE_BOX) {
       blocks.push({ kind: 'box', id: node.getAttribute('id') ?? null, label: node.getAttribute('label') ?? null, blocks: readBlocks(node.toArray(), {}), ...own });
     } else if (name === 'blockquote') {

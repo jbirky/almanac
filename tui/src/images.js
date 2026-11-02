@@ -21,7 +21,7 @@ const KEEP_BYTES = 1.5 * 1024 * 1024;
 const MAX_SIDE = 2400;
 const MAX_BYTES = 5 * 1024 * 1024;
 const FORMATS = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
-const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif' };
+const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'text/html': 'html' };
 
 // An image's size as shown: EXIF orientation 5 to 8 turns it on its side.
 const shownSize = (meta) => (meta.orientation >= 5 ? [meta.height, meta.width] : [meta.width, meta.height]);
@@ -106,9 +106,10 @@ export async function imageLines(bytes, { cols, rows, background, level = 3 }) {
   return lines;
 }
 
-// Opens image `file` ({ bytes, type }) in the system's image viewer, saving it under `dir` first.
-// Returns where it's saved and whether a viewer was asked to open it (not over SSH, with no display).
-export function openImage(file, id, dir) {
+// Opens a note's `file` ({ bytes, type }) in the system's app for it, saving it under `dir` first:
+// an image in the image viewer, a figure's page in the browser. Returns where it's saved and
+// whether an app was asked to open it (not over SSH, with no display).
+export function openFile(file, id, dir) {
   const saved = path.join(dir, `${id}.${EXTENSIONS[file.type] ?? 'img'}`);
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(saved)) fs.writeFileSync(saved, file.bytes);

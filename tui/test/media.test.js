@@ -5,7 +5,7 @@ import * as Y from 'yjs';
 import sharp from 'sharp';
 import { BODY_FIELD, journalId } from '@almanac/shared';
 import { attachFiles, fileSize } from '../src/commands.js';
-import { altText, imageLines, openImage, prepareImage } from '../src/images.js';
+import { altText, imageLines, openFile, prepareImage } from '../src/images.js';
 import { latexToUnicode } from '../src/journal/math.js';
 import { openReplica } from '../src/replica.js';
 import { tempPaths } from './helpers.js';
@@ -124,6 +124,35 @@ describe('images', () => {
     expect(after.nodeName).toBe('paragraph');
   });
 
+  it('puts an .html page at the end of a day as a figure, its scripts from the web written into it', async () => {
+    const p = paths();
+    const replica = openReplica({ paths: p, server: null });
+    cleanups.push(() => replica.close());
+    const dir = path.join(p.root, 'in');
+    fs.mkdirSync(dir);
+    const d3 = 'https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js';
+    const page = `<!doctype html><html><head><title>Latitude Band Kernels</title></head><body><script src="${d3}"></script><script src="https://cdn.example.org/gone.js"></script></body></html>`;
+    fs.writeFileSync(path.join(dir, 'kernels.html'), page);
+    const day = '2026-10-28';
+    replica.act('ensureJournal', day);
+    const fetchText = async (url) => {
+      if (url !== d3) throw new Error('404');
+      return 'window.d3 = {};';
+    };
+
+    const [added] = await attachFiles(replica, [path.join(dir, 'kernels.html')], day, { fetchText });
+    expect(added).toMatchObject({ name: 'kernels.html', figure: true, title: 'Latitude Band Kernels', linked: ['https://cdn.example.org/gone.js'] });
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, replica.queries.body(journalId(day)));
+    const [figure, after] = doc.getXmlFragment(BODY_FIELD).toArray();
+    expect(figure.nodeName).toBe('figure');
+    expect(figure.getAttribute('title')).toBe('Latitude Band Kernels');
+    const file = replica.queries.file(figure.getAttribute('file'));
+    expect(file.type).toBe('text/html');
+    expect(Buffer.from(file.bytes).toString('utf8')).toContain('<body><script>window.d3 = {};</script><script src="https://cdn.example.org/gone.js"></script>');
+    expect(after.nodeName).toBe('paragraph');
+  });
+
   it('saves an image for a viewer, and opens it only where there\u2019s a display', () => {
     const p = paths();
     const display = process.env.DISPLAY;
@@ -131,7 +160,7 @@ describe('images', () => {
     delete process.env.DISPLAY;
     delete process.env.WAYLAND_DISPLAY;
     try {
-      const result = openImage({ bytes: Buffer.from('png'), type: 'image/png' }, 'file-1', p.images);
+      const result = openFile({ bytes: Buffer.from('png'), type: 'image/png' }, 'file-1', p.images);
       expect(result.saved).toBe(path.join(p.images, 'file-1.png'));
       expect(fs.readFileSync(result.saved, 'utf8')).toBe('png');
       if (process.platform === 'linux') expect(result.opened).toBe(false);

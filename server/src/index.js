@@ -17,11 +17,11 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const { db } = openDatabase(path.join(DATA_DIR, 'almanac.sqlite3'));
 const store = createSyncStore(db);
 
-// Image files no note has shown for a while are removed (src/store.js), checked hourly.
+// Image and figure files no note has shown for a while are removed (src/store.js), checked hourly.
 function removeUnusedFiles() {
   try {
     const removed = store.removeUnusedFiles();
-    if (removed.length) console.log(`Removed ${removed.length} image file(s) no note has shown for ${UNUSED_FILE_DAYS} days.`);
+    if (removed.length) console.log(`Removed ${removed.length} file(s) no note has shown for ${UNUSED_FILE_DAYS} days.`);
   } catch (err) {
     console.error('removing unused files failed', err);
   }

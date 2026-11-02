@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@almanac/shared": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "^13.0.3",
     "chalk": "^6.0.1",
     "chrono-node": "^2.10.3",
@@ -19,7 +20,8 @@
     "react": "^19.3.1",
     "sharp": "^0.35.5",
     "string-width": "^8.3.0",
-    "yjs": "^13.6.33"
+    "yjs": "^13.6.33",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "ink-testing-library": "^4.0.0",

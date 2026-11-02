@@ -4,7 +4,8 @@ import path from 'node:path';
 
 // Where this machine keeps its copy and its settings, in the usual places: the copy, its lock and
 // the socket other commands reach the running TUI by under ~/.local/share/almanac, the settings in
-// ~/.config/almanac/config.json, and images opened in a viewer under ~/.cache/almanac/images.
+// ~/.config/almanac/config.json, images opened in a viewer under ~/.cache/almanac/images and
+// figures opened in the browser under ~/.cache/almanac/figures.
 export function locations(env = process.env) {
   const home = os.homedir();
   const dir = path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'almanac');
@@ -17,11 +18,13 @@ export function locations(env = process.env) {
     state: path.join(dir, 'state.json'),
     config: path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'almanac', 'config.json'),
     images: path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), 'almanac', 'images'),
+    figures: path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), 'almanac', 'figures'),
   };
 }
 
 // The settings: `server`, the address to sync with; `scheme`, a color scheme's accent as on the
-// web ("ocean"); `mode`, "light" or "dark" when the terminal's own can't be told.
+// web ("ocean"); `mode`, "light" or "dark" when the terminal's own can't be told; `backlinks`,
+// false to hide which days link to a day or a notes box.
 export function readConfig(file) {
   return readJson(file);
 }

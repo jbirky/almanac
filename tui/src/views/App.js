@@ -6,11 +6,14 @@ import * as chrono from 'chrono-node';
 import {
   LABEL_COLORS,
   addDays,
+  linkId,
+  linkText,
   localDate,
   matchCategory,
   moveCategory,
   newId,
   parseCapture,
+  parseLink,
   relativeDay,
   resolveLabel,
   sameLabel,
@@ -21,7 +24,7 @@ import {
 import { addTask, describeTask } from '../commands.js';
 import { readJson, writeJson } from '../config.js';
 import { useJournals, useQuery, useReplica, useSyncStatus, useToday } from '../hooks.js';
-import { imageLines, openImage } from '../images.js';
+import { imageLines, openFile } from '../images.js';
 import { editLine, inputPieces, inputText, insertText, lineInput } from '../input.js';
 import { caretFromRel, caretToRel } from '../journal/caret.js';
 import { insertBox, isBox, isElement, newParagraph, textLength, unwrapBox } from '../journal/doc.js';
@@ -58,6 +61,8 @@ const INPUT_MODES = {
   labelName: 'RENAME',
   labelColor: 'COLOR',
   labelDelete: 'LABEL',
+  link: 'LINK',
+  linkedFrom: 'LINKED',
 };
 const LEFT = { initial: 45, min: 30 };
 // What's above the task list on the left: search, the calendar, the open day's line, the task
@@ -121,16 +126,27 @@ function labelOptions(text, labels, { none = false, create = true } = {}) {
   return options;
 }
 
-// What Enter on a box's label offers. `label` is the box's label, if it has one.
-function boxMenu(box, label, pinned) {
+// What Enter on a box's label offers. `label` is the box's label, if it has one, and `linked` the
+// days that link to it, each { date, name }.
+function boxMenu(box, label, pinned, linked = []) {
   return [
     ...(label ? [{ id: 'byLabel', label: `All “${label.name}” notes, by label` }] : []),
+    ...linked.map(({ date, name }) => ({ id: 'linked', date, label: `Open ${name}, which links here` })),
     { id: 'label', label: 'Change its label' },
     ...(label ? [{ id: 'editLabel', label: `Rename, recolor or delete “${label.name}”` }] : []),
     ...(box.id ? [{ id: 'pin', label: pinned ? 'Unpin it from the days after this one' : 'Pin it to the days after this one' }] : []),
     { id: 'unwrap', label: 'Remove the box, keep its notes' },
     { id: 'delete', label: 'Delete the box and its notes' },
   ];
+}
+
+// The links in blocks, boxes' included, by id.
+function linksIn(blocks, out = new Set()) {
+  for (const block of blocks) {
+    if (block.kind === 'box') linksIn(block.blocks, out);
+    else for (const part of block.inline ?? []) if (part.link) out.add(part.link);
+  }
+  return out;
 }
 
 // What e offers for a label.
@@ -195,7 +211,8 @@ function offsetAt(row, goal) {
   return best[0];
 }
 
-export function App({ theme, paths }) {
+// `showBacklinks` false hides which days link to a day or a box (`backlinks` in the config).
+export function App({ theme, paths, showBacklinks = true }) {
   const replica = useReplica();
   const app = useApp();
   const { columns, rows: screenRows } = useWindowSize();
@@ -224,8 +241,10 @@ export function App({ theme, paths }) {
       notice: null,
       help: false,
       undo: null,
-      // A task to put the journal's cursor on once its day shows.
+      // What to put the journal's cursor on once its day shows: { task }, { box } or { link }, by id.
       seek: null,
+      // Where links were followed from, for Ctrl+O to go back to: { view, day, label, cursor }.
+      back: [],
       cursor: { tasks: null, results: null, journal: null, label: null },
       leftWidth: Number.isInteger(saved.leftWidth) ? saved.leftWidth : LEFT.initial,
       openSubtasks: new Set(Array.isArray(saved.openSubtasks) ? saved.openSubtasks : []),
@@ -297,6 +316,22 @@ export function App({ theme, paths }) {
     .map((date) => ({ date, boxes: blocksOf(sessionFor(date)).filter((b) => b.kind === 'box' && b.label === label.id) }))
     .filter((d) => d.boxes.length || d.date === today);
   const { groups, named } = useMemo(() => groupTasks(tasks, order), [tasks, order]);
+  // Where the links on screen go, and the days that link to the day and to its boxes.
+  const shownLinks = [...linksIn([...blocks, ...pinned.map((p) => p.box), ...labelSections.flatMap((d) => d.boxes)])].sort();
+  const linkTargets = useQuery('linkTargets', [shownLinks], ['bodies', 'items']);
+  const backlinkIds = showBacklinks && !byLabel ? [linkId(s.day), ...blocks.filter((b) => b.kind === 'box' && b.id).map((b) => linkId(s.day, b.id))] : [];
+  const backlinks = useQuery('backlinks', [backlinkIds]);
+  // The choices a link's picker offers, read again only as what's typed changes: each where it
+  // goes (see linkOptions), its `name` as the link keeps it, and how it reads in the list.
+  const linkCache = useRef({ text: null, options: [] });
+  const linkChoices = (text) => {
+    if (linkCache.current.text !== text) linkCache.current = { text, options: replica.queries.linkOptions(text, today) };
+    return linkCache.current.options.map((o) => {
+      const name = linkText(o, { today, labels });
+      const label = o.box ? (o.text ? `${name} — ${o.text}` : name) : `${name}, the whole day`;
+      return { ...o, name, label, color: labels.get(o.label)?.color };
+    });
+  };
 
   useEffect(
     () => () => {
@@ -340,7 +375,15 @@ export function App({ theme, paths }) {
       category: () => categoryOptions(inputText(inp.line), categories, inp.target.category),
       label: () => labelOptions(inputText(inp.line), labelList, { none: inp.target.none }),
       labelPick: () => labelOptions(inputText(inp.line), labelList, { create: false }),
-      boxMenu: () => boxMenu(inp.target.box, labels.get(inp.target.box.label), pinnedFrom.has(inp.target.box.id)),
+      boxMenu: () =>
+        boxMenu(
+          inp.target.box,
+          labels.get(inp.target.box.label),
+          pinnedFrom.has(inp.target.box.id),
+          (inp.target.linked ?? []).map((date) => ({ date, name: shortDay(date, today) })),
+        ),
+      link: () => linkChoices(inputText(inp.line)),
+      linkedFrom: () => inp.target.dates.map((date) => ({ id: date, label: shortDay(date, today) })),
       labelMenu: () => labelMenu(inp.target.label),
       labelColor: () => colorOptions(inputText(inp.line)),
       labelDelete: () => [
@@ -349,7 +392,7 @@ export function App({ theme, paths }) {
       ],
     })[inp.kind]?.() ?? null;
   const picker = (key, rows, { lead, margin, bg }) => {
-    if (input?.key !== key || !['category', 'date', 'label', 'boxMenu', 'labelPick', 'labelMenu', 'labelName', 'labelColor', 'labelDelete'].includes(input.kind)) return;
+    if (input?.key !== key || !['category', 'date', 'label', 'boxMenu', 'labelPick', 'labelMenu', 'labelName', 'labelColor', 'labelDelete', 'link', 'linkedFrom'].includes(input.kind)) return;
     const room = (input.pane === 'tasks' ? lw - 2 : rw - 1) - margin - lead.reduce((n, p) => n + p.text.length, 0) - 2;
     const pop = (line, popBg = theme.pop) => rows.push({ line: [...lead, ...fit(line, pw, popBg)], margin, bg, part: key, popup: true });
     const pw = Math.min(['category', 'label', 'labelPick'].includes(input.kind) ? 34 : 46, room);
@@ -384,6 +427,15 @@ export function App({ theme, paths }) {
       field('color');
       list(named);
       pop([piece(' Or type one as #rrggbb · Esc cancels', { fg: theme.faint })]);
+    } else if (input.kind === 'link') {
+      field('link to');
+      if (!choicesFor(input).length) pop([piece(' No day or box goes by that', { fg: theme.muted })]);
+      list((o, chosen) => [piece(o.box ? ' ● ' : '   ', { fg: theme.label(o.color ?? null).text }), piece(o.label, { bold: chosen || undefined })]);
+      pop([piece(' Enter links · Esc leaves the [[', { fg: theme.faint })]);
+    } else if (input.kind === 'linkedFrom') {
+      pop([piece(' Linked from', { fg: theme.muted })]);
+      list(plain);
+      pop([piece(' Enter opens · Esc closes', { fg: theme.faint })]);
     } else if (input.kind === 'labelDelete') {
       const { days } = input.target.label;
       pop([piece(days ? ` Boxes on ${days} ${days === 1 ? 'day' : 'days'} lose this label. Their notes stay.` : ' No boxes have this label.', { fg: theme.muted })]);
@@ -425,6 +477,11 @@ export function App({ theme, paths }) {
     openSubtasks: s.openSubtasks,
     subtasksOf: (id) => replica.queries.subtasks(id),
     task: (id) => replica.queries.task(id),
+    link: (id) => {
+      const target = linkTargets[id];
+      return target ? { text: linkText(target, { today, labels }), missing: target.missing } : null;
+    },
+    backlinks: showBacklinks ? backlinks : null,
   };
 
   // Each pane's rows, its stops and the one its cursor is on. A pane's rows depend on where its
@@ -445,15 +502,22 @@ export function App({ theme, paths }) {
     if (stop) indexRef.current[name] = stops.indexOf(stop);
     return { rows, stops, stop };
   };
-  // A task just opened from a list: the journal's cursor goes to it, where it's written if it
-  // is, else in the Due panel.
+  // What the journal's cursor goes to once its day shows: a task opened from a list, where it's
+  // written if it is, else in the Due panel; a box a link went to; or a link to this day (or one
+  // of its boxes) in a day that links here, with the cursor's place on it.
   const seek = (name, make) => {
-    const id = s.seek;
-    if (!id) return;
+    const want = s.seek;
+    if (!want) return;
     const stops = stopsOf(make(null));
-    const found = stops.find((x) => x.data?.task?.id === id && x.data.block) ?? stops.find((x) => x.data?.task?.id === id);
+    const isTask = (x) => x.data?.task?.id === want.task;
+    let found;
+    if (want.task) found = stops.find((x) => isTask(x) && x.data.block) ?? stops.find(isTask);
+    else if (want.box) found = stops.find((x) => x.data?.kind === 'boxHeader' && x.data.box.id === want.box);
+    else found = stops.find((x) => x.data?.block?.inline?.some((p) => p.link === want.link));
     s.seek = null;
-    if (found) s.cursor = { ...s.cursor, [name]: found.key };
+    if (!found) return;
+    s.cursor = { ...s.cursor, [name]: found.key };
+    if (want.link) s.point = { key: found.key, offset: found.data.block.inline.find((p) => p.link === want.link).from };
   };
   const listName = searching ? 'results' : 'tasks';
   const listHeight = Math.max(1, height - LEFT_TOP);
@@ -614,9 +678,46 @@ export function App({ theme, paths }) {
     titleTimer.current = setTimeout(saveTitle, TITLE_SAVE_MS);
   };
 
+  // Picks where a link typed as "[[" goes, `at` being the cursor just after the brackets.
+  const pickLink = (at) => {
+    linkCache.current = { text: null, options: [] };
+    const stop = stopOf(at.el);
+    return startInput({ kind: 'link', key: stop, stop, target: { date: dateOf(at.el), rel: caretToRel(at) }, placeholder: 'A day or a label: "fri", "meeting"' });
+  };
+  // Puts the link picked in place of its "[[", or with none to pick, writes on after them.
+  const linkPicked = () => {
+    const st = store.current.input;
+    const options = choicesFor(st);
+    const option = options[clamp(st.choice, 0, options.length - 1)];
+    const { date, rel } = st.target;
+    set({ input: null, write: option ? null : { date, rel, marks: null, goal: null } });
+    if (!option) return undefined;
+    return follow(
+      journalEdit(date, () => {
+        const at = caretFromRel(sessionFor(date).doc, rel);
+        return at ? edits.insertLink(at.el, at.offset, option.id, option.name) : null;
+      }),
+    );
+  };
+  // Opens day `date` with the cursor on what `want` names (see seek), keeping where it was for
+  // Ctrl+O to go back to.
+  const goTo = (date, want = null) => {
+    const st = store.current;
+    const back = [...st.back, { view: st.view, day: st.day, label: st.label, cursor: st.cursor }].slice(-50);
+    return openDay(date, { view: 'day', pane: 'journal', input: null, point: null, seek: want, back });
+  };
+  // Goes where a link goes: its day, with the cursor on its box.
+  const followLink = (id) => {
+    const link = parseLink(id);
+    if (!link) return undefined;
+    if (linkTargets[id]?.missing) notice('That box has gone from its day’s journal, so here’s the day.');
+    return goTo(link.date, link.box ? { box: link.box } : null);
+  };
+
   // Where writing goes after an edit (see journal/edit.js).
   const follow = (result) => {
     if (!result) return undefined;
+    if (result.link) return pickLink(result.caret);
     if (result.caret) return writeAt(result.caret);
     if (result.task) return startTitle(result.task, result.at, result.rest ?? '');
     if (result.block) return browseAt(result.block);
@@ -828,7 +929,7 @@ export function App({ theme, paths }) {
     }
     if (data.kind === 'boxHeader') {
       if (!key.return) return false;
-      startInput({ kind: 'boxMenu', key: stop.key, target: { box: block, date } });
+      startInput({ kind: 'boxMenu', key: stop.key, target: { box: block, date, linked: data.linked } });
       return true;
     }
     // h and l move the cursor through the block's text, or a task's title, for i to write at.
@@ -842,8 +943,17 @@ export function App({ theme, paths }) {
       set({ point: { key: stop.key, offset } });
       return true;
     }
+    // f follows the link under the cursor, or the block's first.
+    if (ch === 'f' && block.kind === 'text') {
+      const links = block.inline.filter((p) => p.link);
+      if (!links.length) return notice('No link here. Type [[ while writing to make one.') ?? true;
+      const at = pointIn(stop.key, textLength(el));
+      followLink((links.find((p) => p.from === at) ?? links[0]).link);
+      return true;
+    }
     if (!key.return && ch !== 'i') return false;
     if (block.kind === 'image') showImage(block);
+    else if (block.kind === 'figure') showFigure(block);
     else if (block.kind === 'text' && !block.editable) notice('This version can’t write in this block. Update Almanac to edit it.');
     else if (!writable() || block.kind === 'rule') return true;
     else if (titled) startTitle(el, pointIn(stop.key, titleLength(block)));
@@ -919,6 +1029,7 @@ export function App({ theme, paths }) {
     if (option.id === 'editLabel') return set({ input: { ...st.input, kind: 'labelMenu', choice: 0, target: { label: labels.get(box.label) } } });
     set({ input: null });
     if (option.id === 'byLabel') return showLabel(box.label);
+    if (option.id === 'linked') return goTo(option.date, { link: linkId(date, box.id) });
     if (option.id === 'pin') return togglePin(box);
     if (option.id === 'unwrap') {
       const firstBlock = journalEdit(date, () => unwrapBox(box.el), { alone: true });
@@ -969,9 +1080,22 @@ export function App({ theme, paths }) {
     const file = block.file ? replica.queries.file(block.file) : null;
     if (!file) return notice('This image hasn’t synced to this machine yet.');
     try {
-      const { saved, opened } = openImage(file, block.file, paths.images);
+      const { saved, opened } = openFile(file, block.file, paths.images);
       const where = saved.startsWith(os.homedir()) ? `~${saved.slice(os.homedir().length)}` : saved;
       return notice(opened ? `Opened ${block.alt ? `“${block.alt}”` : 'it'} in your image viewer.` : `No display to open it on here; it’s saved as ${where}`);
+    } catch (err) {
+      return notice(`Couldn’t open it: ${err.message}`, 'warn');
+    }
+  };
+
+  // Opens a figure's page in the browser, or says where it's saved when there's no display.
+  const showFigure = (block) => {
+    const file = block.file ? replica.queries.file(block.file) : null;
+    if (!file) return notice('This figure hasn’t synced to this machine yet.');
+    try {
+      const { saved, opened } = openFile(file, block.file, paths.figures);
+      const where = saved.startsWith(os.homedir()) ? `~${saved.slice(os.homedir().length)}` : saved;
+      return notice(opened ? `Opened ${block.title ? `“${block.title}”` : 'it'} in your browser.` : `No display to open it on here; it’s saved as ${where}`);
     } catch (err) {
       return notice(`Couldn’t open it: ${err.message}`, 'warn');
     }
@@ -1020,7 +1144,7 @@ export function App({ theme, paths }) {
     if (key.return) {
       const day = replica.queries.taskDay((sub ? parent : task).id);
       if (!day) return notice(`“${name}” isn’t written in a journal or due on a day.`);
-      return openDay(day, { view: 'day', pane: 'journal', seek: (sub ? parent : task).id });
+      return openDay(day, { view: 'day', pane: 'journal', seek: { task: (sub ? parent : task).id } });
     }
     if (ch === 'D') {
       if (!writable()) return undefined;
@@ -1101,6 +1225,11 @@ export function App({ theme, paths }) {
     }
     if (kind === 'label') return pickBoxLabel();
     if (kind === 'boxMenu') return pickFromBoxMenu();
+    if (kind === 'link') return linkPicked();
+    if (kind === 'linkedFrom') {
+      const options = choicesFor(st.input);
+      return goTo(options[clamp(st.input.choice, 0, options.length - 1)].id, { link: target.link });
+    }
     if (kind.startsWith('label')) return labelPicked();
     return close();
   };
@@ -1109,6 +1238,8 @@ export function App({ theme, paths }) {
     const st = store.current;
     const { kind } = st.input;
     if (kind === 'title') return titleKey(ch, key);
+    // Esc on a link's picker leaves the "[[" and writes on.
+    if (key.escape && kind === 'link') return set({ input: null, write: { date: st.input.target.date, rel: st.input.target.rel, marks: null, goal: null } });
     if (key.escape) return set(kind === 'search' ? { input: null, query: '' } : { input: null });
     if (key.return) return submitInput();
     if (kind === 'search' && (key.tab || key.downArrow)) return set({ input: null, pane: 'tasks' });
@@ -1117,7 +1248,7 @@ export function App({ theme, paths }) {
       return set({ input: { ...st.input, choice: clamp(st.input.choice + (key.upArrow ? -1 : 1), 0, choices.length - 1) } });
     }
     // Menus have nothing to type.
-    if (['boxMenu', 'labelMenu', 'labelDelete'].includes(kind)) return undefined;
+    if (['boxMenu', 'labelMenu', 'labelDelete', 'linkedFrom'].includes(kind)) return undefined;
     const next = editLine(st.input.line, ch, key);
     if (!next) return undefined;
     const changed = inputText(next) !== inputText(st.input.line);
@@ -1182,6 +1313,12 @@ export function App({ theme, paths }) {
     }
     if (ch === 'q') return quit();
     if (ch === '?') return set({ help: true });
+    // Ctrl+O goes back to where the last link was followed from.
+    if (key.ctrl && ch === 'o') {
+      const last = st.back.at(-1);
+      if (!last) return notice('Nothing to go back to. Ctrl+O comes back from a link followed with f.');
+      return set({ ...last, pane: 'journal', write: null, point: null, back: st.back.slice(0, -1) });
+    }
     // v switches views. By day it goes to the label of the box under the cursor, if it's in one.
     if (ch === 'v') {
       if (st.view === 'label') return set({ view: 'day', write: null });
@@ -1268,6 +1405,12 @@ export function App({ theme, paths }) {
       if (ch === 'p') return writable() && act('unpinBox', data.date, data.box.id, st.day);
     }
     if (data.kind === 'boxHeader' && ch === 'p') return togglePin(data.box);
+    // Enter on "Linked from" opens the day that links here, or picks one of them.
+    if (data.kind === 'backlinks' && key.return) {
+      const link = linkId(st.day);
+      if (data.dates.length === 1) return goTo(data.dates[0], { link });
+      return startInput({ kind: 'linkedFrom', key: stop.key, target: { dates: data.dates, link } });
+    }
     return undefined;
   };
 
@@ -1275,7 +1418,7 @@ export function App({ theme, paths }) {
   usePaste((text) => {
     const st = store.current;
     if (st.write) return void atCaret((at, ctx) => edits.paste(ctx, at, text));
-    if (!st.input || ['boxMenu', 'labelMenu', 'labelDelete'].includes(st.input.kind)) return;
+    if (!st.input || ['boxMenu', 'labelMenu', 'labelDelete', 'linkedFrom'].includes(st.input.kind)) return;
     const line = insertText(st.input.line, text);
     set({ input: { ...st.input, line }, ...(st.input.kind === 'search' ? { query: inputText(line) } : {}) });
     if (st.input.kind === 'title') scheduleTitleSave();
@@ -1415,6 +1558,8 @@ function hintsFor(s, input, stop, searching, narrow) {
       labelName: [['Enter', 'save'], ['Esc', 'cancel']],
       labelColor: choose,
       labelDelete: choose,
+      link: [['↑↓', 'choose'], ['Enter', 'link'], ['Esc', 'leave [[']],
+      linkedFrom: [['↑↓', 'choose'], ['Enter', 'open'], ['Esc', 'close']],
     }[input.kind];
   }
   if (s.help) return [['any key', 'close']];
@@ -1441,10 +1586,12 @@ function hintsFor(s, input, stop, searching, narrow) {
   if (kind === 'empty') return [['i', 'write'], ['n', 'notes box'], ['[ ]', 'day'], ...keys];
   if (kind === 'addBox') return [['Enter', 'add a notes box'], ['o', 'new line'], ...keys];
   if (kind === 'block' && own) {
-    const write = block.kind === 'text' || block.kind === 'math' ? [['i', 'write']] : block.kind === 'image' ? [['Enter', 'open']] : [];
+    const write = block.kind === 'text' || block.kind === 'math' ? [['i', 'write']] : block.kind === 'image' || block.kind === 'figure' ? [['Enter', 'open']] : [];
+    const link = block.inline?.some((p) => p.link) ? [['f', 'follow link']] : [];
     const box = boxOnly ? [] : [['n', 'notes box']];
-    return [...write, ['o', 'new line'], ...box, ['Alt+↑↓', 'move'], ['D', 'delete'], ['u', 'undo'], ...labelKeys, ...keys];
+    return [...write, ...link, ['o', 'new line'], ...box, ['Alt+↑↓', 'move'], ['D', 'delete'], ['u', 'undo'], ...labelKeys, ...keys];
   }
+  if (kind === 'backlinks') return [['Enter', 'open'], ['[ ]', 'day'], ...keys];
   if (searching && s.pane === 'tasks') return [['Esc', 'clear'], ...keys];
   return [['j k', 'move'], ['[ ]', 'day'], ['t', 'today'], ['a', 'add task'], ['v', 'by label'], ...keys];
 }

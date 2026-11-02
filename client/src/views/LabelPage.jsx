@@ -10,6 +10,17 @@ import { useQuery } from '../lib/hooks.js';
 const NEAR = { [-1]: 'Yesterday', 0: 'Today', 1: 'Tomorrow' };
 const PAGE = 14;
 
+// Which way the days run, newest first unless this browser was last set to oldest first: the
+// same for every label, and kept in this browser only, as the panels' width is.
+const ORDER_KEY = 'almanac.labelOrder';
+function savedOrder() {
+  try {
+    return localStorage.getItem(ORDER_KEY) === 'oldest' ? 'oldest' : 'newest';
+  } catch {
+    return 'newest';
+  }
+}
+
 // The label a "by label" link shows: the one it names, else the one used most recently.
 // Undefined while labels load, null when there are none.
 export function pickLabel(labels, id) {
@@ -18,11 +29,23 @@ export function pickLabel(labels, id) {
   return labels.find((l) => l.id === id) ?? byLast[0] ?? labels[0] ?? null;
 }
 
-// The journal by label: one section per day with a box under it, newest first, each holding
-// that day's boxes to read and edit in place. Today always has a section, to start one in.
+// The journal by label: one section per day with a box under it, newest first or oldest first,
+// each holding that day's boxes to read and edit in place. Today always has a section, to start
+// one in.
 export function LabelPage({ label, labels, today, views, onSelect, onShowCalendar }) {
   const dates = useQuery('labelDays', [label?.id ?? null]);
   const [count, setCount] = useState(PAGE);
+  const [order, setOrder] = useState(savedOrder);
+  const newest = order === 'newest';
+  const reverse = () => {
+    const next = newest ? 'oldest' : 'newest';
+    setOrder(next);
+    try {
+      localStorage.setItem(ORDER_KEY, next);
+    } catch {
+      // Storage unavailable: the order lasts until the page reloads.
+    }
+  };
 
   if (label === undefined) return <article className="day-page" aria-busy="true" />;
   if (!label) {
@@ -43,7 +66,8 @@ export function LabelPage({ label, labels, today, views, onSelect, onShowCalenda
     );
   }
 
-  const days = dates && [...new Set([today, ...dates])].sort().reverse();
+  const sorted = dates && [...new Set([today, ...dates])].sort();
+  const days = sorted && (newest ? sorted.reverse() : sorted);
   return (
     <article className="day-page label-page" {...colorProps(label.color)}>
       <header className="day-header">
@@ -60,7 +84,22 @@ export function LabelPage({ label, labels, today, views, onSelect, onShowCalenda
               {label.name}
             </button>
           </h1>
-          <EditLabel label={label} labels={labels} />
+          <div className="label-actions">
+            <button className="day-order" onClick={reverse} title={newest ? 'Show the oldest day first' : 'Show the newest day first'}>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d="M5 2.5v11M2.5 11 5 13.5 7.5 11M11 13.5v-11M8.5 5 11 2.5 13.5 5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {newest ? 'Newest first' : 'Oldest first'}
+            </button>
+            <EditLabel label={label} labels={labels} />
+          </div>
         </div>
       </header>
       <nav className="label-tabs" aria-label="Labels">
@@ -82,7 +121,7 @@ export function LabelPage({ label, labels, today, views, onSelect, onShowCalenda
       ))}
       {days?.length > count && (
         <button className="more-days" onClick={() => setCount(count + PAGE)}>
-          Show older days
+          {newest ? 'Show older days' : 'Show newer days'}
         </button>
       )}
     </article>

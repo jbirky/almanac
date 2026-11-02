@@ -1,7 +1,10 @@
 import * as Y from 'yjs';
+import * as chrono from 'chrono-node';
+import { noteBoxes } from './body.js';
 import { occurrences } from './calendar.js';
 import { CATEGORY_ORDER } from './categories.js';
 import { LABEL_COLORS, isLabelColor } from './labels.js';
+import { linkId, parseLink } from './links.js';
 import { addDays, fromBase64, journalId, localDate, localDayBounds } from './util.js';
 
 // A task's live subtasks, as `FROM ... WHERE` for counting them.
@@ -255,6 +258,103 @@ export function createQueries(db) {
       } finally {
         doc.destroy();
       }
+    },
+
+    // The notes boxes in a day's journal, in order: { id, label, text } (see noteBoxes).
+    dayBoxes(date) {
+      const state = queries.body(journalId(date));
+      if (!state) return [];
+      const doc = new Y.Doc();
+      try {
+        Y.applyUpdate(doc, state);
+        return noteBoxes(doc);
+      } finally {
+        doc.destroy();
+      }
+    },
+
+    // Where a link typed after [[ can go, for the text typed since: at most `limit`, each
+    // { id, date, box, label, text }, a box's id, label id and first line (box null for the day
+    // itself). With nothing typed, the latest days written in and their boxes. A date ("fri",
+    // "oct 3", "yesterday") gives that day and its boxes, any other words picking among them;
+    // other words give the boxes under labels they name, newest first, then the boxes (or days)
+    // whose notes have them.
+    linkOptions(typed, today = localDate(), limit = 8) {
+      const text = typed.trim();
+      const lower = text.toLowerCase();
+      const out = new Map();
+      const add = (date, box = null) => {
+        const id = linkId(date, box?.id);
+        if (out.has(id)) return;
+        const line = box?.text.split('\n').find((l) => l.trim()) ?? '';
+        out.set(id, { id, date, box: box?.id ?? null, label: box?.label ?? null, text: line.trim() });
+      };
+      const boxesOn = (date) => queries.dayBoxes(date).filter((b) => b.id);
+      if (!text) {
+        const days = db.all(
+          `SELECT title FROM items WHERE type = 'journal' AND deleted = 0 AND title <= ? ORDER BY title DESC LIMIT 4`,
+          [today],
+        );
+        for (const { title } of days) {
+          add(title);
+          for (const box of boxesOn(title)) add(title, box);
+        }
+        return [...out.values()].slice(0, limit);
+      }
+      const labels = queries.labels();
+      const named = (box) => labels.find((l) => l.id === box.label)?.name.toLowerCase() ?? '';
+      const [found] = chrono.parse(text, new Date(`${today}T12:00:00`));
+      if (found) {
+        const date = localDate(found.start.date());
+        const rest = (text.slice(0, found.index) + text.slice(found.index + found.text.length)).trim().toLowerCase();
+        if (!rest) add(date);
+        for (const box of boxesOn(date)) if (!rest || named(box).includes(rest) || box.text.toLowerCase().includes(rest)) add(date, box);
+      }
+      for (const label of labels.filter((l) => l.name.toLowerCase().includes(lower))) {
+        for (const date of queries.labelDays(label.id).slice(0, 4)) {
+          for (const box of boxesOn(date)) if (box.label === label.id) add(date, box);
+        }
+      }
+      for (const { date } of queries.search(text, 6)) {
+        const boxes = boxesOn(date).filter((b) => b.text.toLowerCase().includes(lower));
+        if (!boxes.length) add(date);
+        for (const box of boxes) add(date, box);
+      }
+      return [...out.values()].slice(0, limit);
+    },
+
+    // Where each link of `ids` goes, by id: { date, box, label, missing }, the box's label id
+    // (or null), and whether the box has gone from its day's journal.
+    linkTargets(ids) {
+      const out = {};
+      const boxes = new Map();
+      for (const id of ids) {
+        const link = parseLink(id);
+        if (!link) continue;
+        if (link.box && !boxes.has(link.date)) boxes.set(link.date, queries.dayBoxes(link.date));
+        const box = link.box ? boxes.get(link.date).find((b) => b.id === link.box) : null;
+        out[id] = { ...link, label: box?.label ?? null, missing: Boolean(link.box) && !box };
+      }
+      return out;
+    },
+
+    // The days whose journals link to each of `ids`, a day's or a box's (see links.js), newest
+    // first and less the day itself: { [id]: dates }.
+    backlinks(ids) {
+      const out = {};
+      for (const id of ids) {
+        const own = parseLink(id)?.date;
+        out[id] = db
+          .all(
+            `SELECT DISTINCT j.title AS date FROM links l JOIN items j ON j.id = l.from_id
+             WHERE l.to_id = ? AND l.kind = 'mention' AND l.deleted = 0 AND j.deleted = 0 AND j.type = 'journal'
+             ORDER BY j.title DESC`,
+            [id],
+          )
+          .map((r) => r.date)
+          .filter((date) => date !== own);
+      }
+      return out;
     },
 
     // Journal days whose text, or one of whose tasks, matches. A task counts for the day it

@@ -4,12 +4,13 @@ import { Fragment, Slice } from '@tiptap/pm/model';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { dropPoint } from '@tiptap/pm/transform';
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
-import { LABEL_COLORS, NOTE_BOX, newId, resolveLabel as resolveNamedLabel, sameLabel } from '@almanac/shared';
+import { LABEL_COLORS, NOTE_BOX, linkId, newId, resolveLabel as resolveNamedLabel, sameLabel } from '@almanac/shared';
 import { action } from '../../lib/db.js';
 import { colorProps, readableShades } from '../../lib/color.js';
 import { isDark } from '../../lib/settings.js';
 import { navigate, useDebounced, useQuery } from '../../lib/hooks.js';
 import { GripIcon, PinIcon } from '../icons.jsx';
+import { Backlinks } from './Link.jsx';
 
 // Boxes added in this tab whose label picker opens as soon as they show.
 const pickOnShow = new Set();
@@ -325,7 +326,7 @@ function NoteBoxView({ node, editor, getPos, updateAttributes, extension }) {
   };
 
   return (
-    <NodeViewWrapper className={`note-box${label ? '' : ' unlabeled'}`} {...colorProps(label?.color)}>
+    <NodeViewWrapper className={`note-box${label ? '' : ' unlabeled'}`} data-box-id={node.attrs.id ?? undefined} {...colorProps(label?.color)}>
       {/* The box is dragged by this; moveBox moves it where it's let go. */}
       <span
         className="drag-handle box-grip"
@@ -356,6 +357,7 @@ function NoteBoxView({ node, editor, getPos, updateAttributes, extension }) {
             <PinIcon />
           </span>
         )}
+        {day && node.attrs.id && <Backlinks id={linkId(day, node.attrs.id)} className="box-backlinks" />}
         {picking && (
           <LabelPicker
             labels={labels ?? []}

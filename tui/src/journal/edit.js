@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { LINK_NODE } from '@almanac/shared';
 import { graphemes } from '../text.js';
 import {
   boxFrom,
@@ -37,6 +38,7 @@ import {
 // textblock ({ el, offset, marks }: `marks` is the formatting the next character typed gets, when
 // it isn't the one before's), changes the document, and says where writing goes on:
 //   { caret }               the cursor's new place
+//   { caret, link }         the same, just after a "[[" that starts a link, to pick where to
 //   { task, at }            in a task block's title, at its 'start' or 'end'
 //   { block }               stop writing, with the cursor on this block (an image, an equation)
 // or null when the key does nothing there. They run inside the session's transaction.
@@ -243,7 +245,17 @@ export function typeChar(ctx, caret, ch) {
     }
   }
   insertText(el, offset, ch, caret.marks);
+  // "[[" starts a link to a day or a notes box, picked from what's typed next (see insertLink).
+  if (!inCode && ch === '[' && textBefore(el, offset).endsWith('[')) return { ...caretAt(el, offset + 1), link: true };
   return caretAt(el, offset + ch.length);
+}
+
+// A link to a day or a box (see links.js) in place of the "[[" before `offset`, if it's there,
+// else at `offset`.
+export function insertLink(el, offset, id, label) {
+  const from = textBefore(el, offset).endsWith('[[') ? offset - 2 : offset;
+  replaceWithInline(el, from, offset, element(LINK_NODE, { id, label }));
+  return caretAt(el, from + 1);
 }
 
 // Typed text, a character at a time. When a rule takes writing elsewhere (into a task's title),

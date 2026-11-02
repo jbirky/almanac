@@ -1,4 +1,6 @@
-import { addDays, fullDay, journalId, shortDay } from '@almanac/shared';
+import { useEffect } from 'react';
+import { addDays, fullDay, journalId, linkId, shortDay } from '@almanac/shared';
+import { Backlinks } from '../components/editor/Link.jsx';
 import { NoteEditor } from '../components/editor/NoteEditor.jsx';
 import { EventsPanel } from '../components/EventsPanel.jsx';
 import { PinnedBoxes } from '../components/PinnedBoxes.jsx';
@@ -8,15 +10,17 @@ import { useQuery } from '../lib/hooks.js';
 
 const NEAR = { [-1]: 'Yesterday', 0: 'Today', 1: 'Tomorrow' };
 
-// One day: its events from the calendars the server reads, its "Due" panel, the notes boxes
-// pinned on earlier days, then the day's journal. A task typed into the journal has no due date
-// until it's given one.
-export function DayPage({ day, today, views, onSelect, onShowCalendar }) {
+// One day: the days that link to it, its events from the calendars the server reads, its "Due"
+// panel, the notes boxes pinned on earlier days, then the day's journal. A task typed into the
+// journal has no due date until it's given one. `focus` is what a link opened the day at: a box,
+// or a link in the journal ({ box } or { link }, by id), scrolled to and marked for a moment.
+export function DayPage({ day, today, views, onSelect, onShowCalendar, focus }) {
   const tasks = useQuery('dayTasks', [day, today]);
   const calendars = useQuery('calendars', [], ['calendars']);
   const events = useQuery('dayEvents', [day], ['calendars', 'events']);
   const near = [-1, 0, 1].find((n) => addDays(today, n) === day);
   const when = near !== undefined ? NEAR[near].toLowerCase() : `on ${shortDay(day, today)}`;
+  useFocus(day, focus);
   return (
     <article className="day-page">
       <header className="day-header">
@@ -40,6 +44,7 @@ export function DayPage({ day, today, views, onSelect, onShowCalendar }) {
             </button>
           </nav>
         </div>
+        <Backlinks id={linkId(day)} />
       </header>
       <EventsPanel day={day} when={when} calendars={calendars} events={events} />
       <DuePanel day={day} today={today} when={when} tasks={tasks} />
@@ -48,10 +53,37 @@ export function DayPage({ day, today, views, onSelect, onShowCalendar }) {
         noteId={journalId(day)}
         ensure={() => action.ensureJournal(day)}
         day={day}
-        placeholder="Write about the day. Type [] for a task, #meeting for a notes box, or $x^2$ for math."
+        placeholder="Write about the day. Type [] for a task, #meeting for a notes box, [[ for a link, or $x^2$ for math."
       />
     </article>
   );
+}
+
+// Scrolls to the box or link `focus` names once the journal has drawn it, and marks it a moment,
+// with an attribute: React sets the box's classes again as its label loads.
+function useFocus(day, focus) {
+  const selector = focus?.box ? `[data-box-id="${CSS.escape(focus.box)}"]` : focus?.link ? `[data-link="${CSS.escape(focus.link)}"]` : null;
+  useEffect(() => {
+    if (!selector) return undefined;
+    let frame = 0;
+    let tries = 0;
+    let timer = null;
+    const look = () => {
+      const el = document.querySelector(`.day-page ${selector}`);
+      if (!el) {
+        if (++tries < 120) frame = requestAnimationFrame(look);
+        return;
+      }
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.setAttribute('data-focused', '');
+      timer = setTimeout(() => el.removeAttribute('data-focused'), 1600);
+    };
+    frame = requestAnimationFrame(look);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [day, selector]);
 }
 
 // The tasks due that day, with a box to add one, then on today's page what's overdue, then

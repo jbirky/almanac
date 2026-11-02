@@ -8,8 +8,9 @@ import { Document } from '@tiptap/extension-document';
 import { Placeholder } from '@tiptap/extensions';
 import { BODY_FIELD, NOTE_BOX, newId } from '@almanac/shared';
 import { action } from '../../lib/db.js';
-import { LegacyItemRef } from './LegacyItemRef.js';
+import { FigureBlock } from './Figure.jsx';
 import { ImageBlock } from './Image.jsx';
+import { NoteLink } from './Link.jsx';
 import { BlockEquation, InlineEquation } from './Math.jsx';
 import { TaskBlock } from './TaskBlock.jsx';
 
@@ -126,10 +127,11 @@ export function BoxEditor({ box, noteId, ensure, day, label, onRemove }) {
             action.createTaskInNote(noteId, title, id, {}, label);
           },
         }),
-        LegacyItemRef,
+        NoteLink,
         InlineEquation,
         BlockEquation,
         ImageBlock,
+        FigureBlock,
         RemoveWhenEmpty.configure({ onRemove }),
       ],
       // The binding fills in the blocks; the attributes have to match the box's from the start.

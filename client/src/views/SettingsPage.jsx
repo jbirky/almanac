@@ -1,15 +1,29 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { normalizeServerUrl } from '@almanac/shared';
 import { setServer, syncNow } from '../lib/db.js';
 import { useQuery } from '../lib/hooks.js';
 import { IS_APP, checkServer, serverUrl } from '../lib/server.js';
 import { pinWidget } from '../lib/widget.js';
-import { FONTS, FONT_KINDS, MODES, THEMES, setSetting, useSettings } from '../lib/settings.js';
+import {
+  BACKLINKS,
+  FONTS,
+  FONT_KINDS,
+  MODES,
+  THEMES,
+  WIDTH_DEFAULT,
+  WIDTH_MAX,
+  WIDTH_MIN,
+  WIDTH_STEP,
+  isFullWidth,
+  setSetting,
+  useSettings,
+} from '../lib/settings.js';
 
 // A few calendar days, for each color scheme's preview.
 const PREVIEW_CELLS = [1, 3, 0, 2, 4, 1, 0, 3, 2, 4, 1, 2];
 
-// Appearance: light or dark, a color scheme, and a font. Each applies at once. In the Android
+// Appearance: light or dark, a color scheme, a font, and how wide the journal gets. Each applies
+// at once. In the Android
 // app, also the server it syncs with. Then the calendars the server reads, the same everywhere.
 export function SettingsPage({ views }) {
   const settings = useSettings();
@@ -103,6 +117,27 @@ export function SettingsPage({ views }) {
         ))}
       </section>
 
+      <WidthSetting width={settings.width} />
+
+      <section className="settings-section" aria-labelledby="settings-links">
+        <h2 id="settings-links">Links</h2>
+        <fieldset className="mode-options">
+          <legend>The days that link to a day or a notes box, under its name</legend>
+          {BACKLINKS.map((b) => (
+            <label key={b.id}>
+              <input
+                type="radio"
+                name="backlinks"
+                value={b.id}
+                checked={settings.backlinks === b.id}
+                onChange={() => setSetting('backlinks', b.id)}
+              />
+              {b.name}
+            </label>
+          ))}
+        </fieldset>
+      </section>
+
       {IS_APP && <ServerSettings />}
       {IS_APP && <WidgetSettings />}
 
@@ -112,6 +147,67 @@ export function SettingsPage({ views }) {
 
       <CalendarSettings />
     </article>
+  );
+}
+
+// How wide a journal page can get, by day and by label: a slider, and a picture of the journal's
+// pane on this screen with the page in it at that width. This page keeps its own width, so the
+// slider stays where it is under the pointer as the setting changes.
+function WidthSetting({ width }) {
+  const ref = useRef(null);
+  const [pane, setPane] = useState(null);
+  useEffect(() => {
+    const main = ref.current?.closest('main');
+    if (!main) return undefined;
+    const measure = () => setPane(main.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(main);
+    return () => observer.disconnect();
+  }, []);
+  const full = isFullWidth(width);
+  const fills = pane !== null && (full || width >= pane);
+  const value = full ? 'Full width' : `${width} pixels`;
+  return (
+    <section className="settings-section width-setting" aria-labelledby="settings-width" ref={ref}>
+      <h2 id="settings-width">Page width</h2>
+      <div className="width-control">
+        <label htmlFor="page-width">How wide a journal page can get</label>
+        <output htmlFor="page-width">{value}</output>
+        <input
+          id="page-width"
+          type="range"
+          min={WIDTH_MIN}
+          max={WIDTH_MAX}
+          step={WIDTH_STEP}
+          value={width}
+          aria-valuetext={value}
+          onChange={(e) => setSetting('width', Number(e.target.value))}
+        />
+        <span className="width-ends" aria-hidden="true">
+          <span>Narrow</span>
+          <span>Full width</span>
+        </span>
+      </div>
+      {pane !== null && (
+        // The pane to scale, and the page in it: its margins, and lines of text.
+        <div className="width-preview" aria-hidden="true">
+          <div className="width-preview-page" style={{ width: fills ? '100%' : `${(width / pane) * 100}%` }}>
+            {[92, 100, 74, 100, 58].map((w, i) => (
+              <span key={i} className="width-preview-line" style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="subtle">
+        {pane !== null && `On this screen the journal's pane is ${pane} pixels wide${fills ? ', so the page fills it' : ''}. `}
+        {width !== WIDTH_DEFAULT && (
+          <button type="button" className="width-reset" onClick={() => setSetting('width', WIDTH_DEFAULT)}>
+            Back to {WIDTH_DEFAULT} pixels
+          </button>
+        )}
+      </p>
+    </section>
   );
 }
 

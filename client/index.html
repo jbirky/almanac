@@ -9,12 +9,18 @@
       // Appearance settings (src/lib/settings.js), applied before the page first draws.
       try {
         const settings = JSON.parse(localStorage.getItem('almanac.settings') || '{}');
-        const defaults = { mode: 'system', theme: 'paper', font: 'system' };
+        const defaults = { mode: 'system', theme: 'paper', font: 'system', backlinks: 'show' };
         for (const key in defaults) {
           const value = settings[key];
           if (typeof value === 'string' && /^[a-z]+$/.test(value) && value !== defaults[key]) {
             document.documentElement.dataset[key] = value;
           }
+        }
+        // The journal's width, as lib/settings.js keeps it: 560 to 1600 pixels, 1600 for the
+        // pane's full width, 960 by default.
+        const width = settings.width;
+        if (Number.isInteger(width) && width >= 560 && width <= 1600 && width !== 960) {
+          document.documentElement.style.setProperty('--page-width', width >= 1600 ? 'none' : `${width}px`);
         }
       } catch {}
     </script>

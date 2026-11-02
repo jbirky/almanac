@@ -5,10 +5,11 @@ import { createElement as h } from 'react';
 import { render } from 'ink';
 import chalk from 'chalk';
 import Database from 'better-sqlite3';
-import { adaptBetterSqlite, createQueries, eventTime, fullDay, localDate, normalizeServerUrl, relativeDay } from '@almanac/shared';
-import { addTask, attachFiles, dayReport, describeTask, fileSize, logText } from './commands.js';
+import { adaptBetterSqlite, createQueries, eventTime, fullDay, hostsOf, localDate, normalizeServerUrl, relativeDay } from '@almanac/shared';
+import { addTask, attachFiles, dayReport, describeTask, fileSize, logText, requestHandler } from './commands.js';
 import { checkServer, locations, readConfig, writeConfig } from './config.js';
-import { askRunning, serveControl } from './control.js';
+import { serveControl } from './control.js';
+import { CopyError, withCopy } from './copy.js';
 import { ReplicaContext } from './hooks.js';
 import { openReplica } from './replica.js';
 import { askBackground, focusReports, terminalInput } from './term.js';
@@ -22,14 +23,17 @@ const USAGE = `Almanac in the terminal: your journal and tasks, kept on this mac
   almanac add "<text>"     add a task, read as the task box reads it: "submit abstract fri #paper"
   almanac today [--json]   today's events, what's due today, what's overdue, and what got finished
   almanac log "<text>"     a paragraph at the end of today's journal (or text piped in)
-  almanac attach <image>   an image at the end of today's journal, made smaller as the web does
+  almanac attach <file>    an image at the end of today's journal, made smaller as the web does,
+                           or an .html page as an interactive figure, its scripts kept with it
   almanac sync             sync now, and say how it went
+  almanac mcp              Almanac as an MCP server over stdin and stdout, for Claude Code or
+                           Claude Desktop: claude mcp add almanac -- almanac mcp
 
   --server <address>       the server to sync with, such as https://<host>.<tailnet>.ts.net:8787.
                            Needed the first time; it's kept in ~/.config/almanac/config.json.
 `;
 
-const COMMANDS = ['add', 'today', 'log', 'attach', 'sync'];
+const COMMANDS = ['add', 'today', 'log', 'attach', 'sync', 'mcp'];
 
 class Failure extends Error {}
 
@@ -50,29 +54,6 @@ function parseArgs(argv) {
   return { flags, command: words[0] ?? null, rest: words.slice(1) };
 }
 
-// Runs a command against this machine's copy: in this process when no TUI is running (taking
-// the copy's lock for the while), else in the TUI's, over its socket.
-async function withCopy(paths, server, request, here) {
-  for (let tries = 0; ; tries++) {
-    const replica = openReplica({ paths, server, requireLock: true });
-    if (replica) {
-      try {
-        return await here(replica);
-      } finally {
-        replica.close();
-      }
-    }
-    try {
-      return await askRunning(paths.socket, request);
-    } catch (err) {
-      // Another command has the copy for a moment, or a TUI is just starting.
-      if (!['ENOENT', 'ECONNREFUSED'].includes(err.code)) throw new Failure(err.message);
-      if (tries >= 50) throw new Failure('Almanac’s copy is busy in another process. Try again in a moment.');
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
-}
-
 // How a sync went, in a sentence, and whether it went through.
 function syncReport(status, server) {
   const waiting = status.pending === 1 ? '1 change is waiting' : `${status.pending} changes are waiting`;
@@ -80,17 +61,6 @@ function syncReport(status, server) {
   if (!status.online) return { ok: false, text: `Couldn’t reach ${server}${status.reason ? ` (${status.reason})` : ''}.${status.pending ? ` ${waiting}.` : ''}` };
   return { ok: true, text: status.pending ? `Synced, but ${waiting}.` : 'Synced. Nothing waiting.' };
 }
-
-// The control socket's requests, answered by the running TUI.
-const controlHandler = (replica) => async (request) => {
-  if (request.cmd === 'add') {
-    return { task: addTask(replica, request.text) };
-  }
-  if (request.cmd === 'log') return { date: logText(replica, request.text, request.date) };
-  if (request.cmd === 'attach') return { images: await attachFiles(replica, request.files, request.date) };
-  if (request.cmd === 'sync') return { status: await replica.sync() };
-  throw new Error(`Unknown request ${request.cmd}`);
-};
 
 async function readAll(stream) {
   let text = '';
@@ -144,7 +114,7 @@ async function runTui(paths, server) {
   // The copy's lock holder answers other commands; a read-only TUI starts to once it takes over.
   let control = null;
   const serve = () => {
-    if (!control && !replica.status.readOnly) control = serveControl(paths.socket, controlHandler(replica));
+    if (!control && !replica.status.readOnly) control = serveControl(paths.socket, requestHandler(replica));
   };
   serve();
   replica.onStatus(serve);
@@ -158,7 +128,7 @@ async function runTui(paths, server) {
   // Back in the terminal after a while away: get what other devices did meanwhile.
   term.events.on('focus', () => replica.sync());
   focusReports(process.stdout, true);
-  const ink = render(h(ReplicaContext.Provider, { value: replica }, h(App, { theme, paths })), {
+  const ink = render(h(ReplicaContext.Provider, { value: replica }, h(App, { theme, paths, showBacklinks: config.backlinks !== false })), {
     stdin: term.input,
     alternateScreen: true,
     exitOnCtrlC: false,
@@ -252,7 +222,7 @@ async function main(argv) {
   }
 
   if (command === 'attach') {
-    if (!rest.length) throw new Failure('Give the image to add: almanac attach plot.png');
+    if (!rest.length) throw new Failure('Give the image or page to add: almanac attach plot.png, or almanac attach figure.html');
     const files = rest.map((file) => path.resolve(file));
     const { images, status } = await withCopy(paths, server, { cmd: 'attach', files, date: today }, async (replica) => {
       try {
@@ -262,11 +232,21 @@ async function main(argv) {
       }
     });
     for (const image of images) {
+      if (image.figure) {
+        console.log(`Added the figure “${image.title || image.name}” (${fileSize(image.size)}) to ${fullDay(today, today)}.`);
+        if (image.linked.length) console.log(`  Its scripts from ${hostsOf(image.linked).join(', ')} couldn’t be fetched, so it shows only while you’re online.`);
+        continue;
+      }
       const name = image.alt ? `“${image.alt}”` : image.name;
       console.log(`Added ${name}${image.smaller ? ', made smaller' : ''} (${image.width} × ${image.height}, ${fileSize(image.size)}) to ${fullDay(today, today)}.`);
     }
     if (status && !syncReport(status, server).ok) console.log('It’s saved on this machine, and goes to the server with the next sync.');
     return;
+  }
+
+  if (command === 'mcp') {
+    const { runMcp } = await import('./mcp.js');
+    return runMcp({ paths, server });
   }
 
   if (command === 'sync') {
@@ -283,7 +263,7 @@ async function main(argv) {
 main(process.argv.slice(2)).then(
   () => process.exit(0),
   (err) => {
-    process.stderr.write(`${err instanceof Failure ? err.message : err.stack}\n`);
+    process.stderr.write(`${err instanceof Failure || err instanceof CopyError ? err.message : err.stack}\n`);
     process.exit(1);
   },
 );

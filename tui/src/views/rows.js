@@ -4,6 +4,9 @@ import { graphemes, lineWidth, piece, truncate, width } from '../text.js';
 // Columns kept for a due date at the end of a task's line, so dates, and the category chips
 // before them, line up down a list. "Yesterday" is the widest a due date gets in words.
 export const DATE_SLOT = 9;
+// Columns kept for a subtask count ("2/5") before the date's, so counts start in one column down
+// a list, whatever their width and whatever category shows beside them.
+export const COUNT_SLOT = 5;
 
 export const chipPiece = (name, theme) => piece(` ${name} `, { fg: theme.accent, bg: theme.accentSoft });
 
@@ -21,15 +24,15 @@ export function taskLine(task, { w, theme, today, day = null, quietCategory = fa
     : [piece(task.missing ? 'Task not synced yet' : 'Untitled task', { fg: theme.faint })]);
   const showDate = task.status === 'open' && task.due && (cursor || task.due !== day || task.due < today);
   const date = showDate ? piece(relativeDay(task.due, today), { fg: task.due < today ? theme.late : theme.muted }) : null;
-  // What goes after the title, flush right: the subtask count, the category, and the date in
-  // its column. A list grouped by category keeps the column only to line up dates and counts.
+  // What goes after the title, flush right: the category, then the subtask count and the date,
+  // each in its column. The count's column is kept beside a category too, to line up categories.
   const tailWith = (chip) => {
-    const right = [];
-    if (task.subtasks) right.push(piece(`${task.subtasks_done}/${task.subtasks}`, { fg: theme.muted }));
-    if (chip) right.push(chipPiece(task.category, theme));
-    const tail = right.flatMap((p) => [p, piece('  ')]);
-    if (date || task.subtasks || (chip && !quietCategory)) tail.push(piece(' '.repeat(DATE_SLOT - (date ? width(date.text) : 0))), ...(date ? [date] : []));
-    else tail.pop();
+    const tail = chip ? [chipPiece(task.category, theme), piece('  ')] : [];
+    if (task.subtasks || chip) {
+      const count = task.subtasks ? `${task.subtasks_done}/${task.subtasks}` : '';
+      tail.push(piece(count.padEnd(COUNT_SLOT), { fg: theme.muted }), piece('  '));
+    }
+    if (date || tail.length) tail.push(piece(' '.repeat(DATE_SLOT - (date ? width(date.text) : 0))), ...(date ? [date] : []));
     return tail;
   };
   const room = (tail) => w - lineWidth(head) - lineWidth(tail) - (tail.length ? 2 : 0);

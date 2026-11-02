@@ -10,9 +10,11 @@
 // '<day id>/pin/<box id>') pins one of its notes boxes to the days after it: { box, until },
 // until being the day it was unpinned from, or null. Older props such as tags are ignored. Labels for
 // notes boxes are items of type 'label'. A subtask is a task with a 'subtask' link from its
-// parent task. files holds the images in notes, each written once and never changed: its
-// type ("image/png") and its bytes in base64; a body's image nodes name them by id. The server
-// sets the bytes of one no note has shown for 30 days to null (server/src/store.js). calendars
+// parent task. A journal has a 'mention' link to each day or notes box it links to, its to_id
+// being the link's id (shared/src/links.js). files holds the images and figures in notes, each
+// written once and never changed: its type ("image/png", or "text/html" for a figure's page) and
+// its bytes in base64; a body's image and figure nodes name them by id. The server sets the
+// bytes of one no note has shown for 30 days to null (server/src/store.js). calendars
 // and events are written only by the server, from the calendar feeds it reads
 // (server/src/calendars.js): a calendar's name and how reading it last went, and an event (per
 // UID) as shared/src/calendar.js describes it.
@@ -65,7 +67,7 @@ CREATE TABLE IF NOT EXISTS links (
   id TEXT PRIMARY KEY,
   from_id TEXT,
   to_id TEXT,
-  kind TEXT,            -- belongs_to | embed | ref | label | subtask
+  kind TEXT,            -- belongs_to | embed | ref | label | subtask | mention
   deleted INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS links_from ON links (from_id);
@@ -97,7 +99,7 @@ CREATE TABLE IF NOT EXISTS types (
 
 CREATE TABLE IF NOT EXISTS files (
   id TEXT PRIMARY KEY,
-  type TEXT,            -- MIME type, such as image/webp
+  type TEXT,            -- MIME type, such as image/webp, or text/html for a figure
   data TEXT             -- the bytes, in base64
 );
 

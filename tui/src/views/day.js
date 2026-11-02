@@ -1,4 +1,4 @@
-import { addDays, eventTime, fullDay, shortDay } from '@almanac/shared';
+import { addDays, eventTime, fullDay, linkId, shortDay } from '@almanac/shared';
 import { textLength } from '../journal/doc.js';
 import { layoutText } from '../journal/layout.js';
 import { latexToUnicode } from '../journal/math.js';
@@ -16,6 +16,9 @@ const NEAR = { [-1]: 'YESTERDAY', 0: 'TODAY', 1: 'TOMORROW' };
 // gives the pieces of what's being typed at a stop, if anything is, and `ctx.caret` is the cursor
 // while writing in the journal: { el, offset }, or { pending } in an empty one. While browsing it,
 // `ctx.point(key, end)` is where the cursor is in the text of the block at stop `key`, `end` long.
+// `ctx.link(id)` says how a link reads ({ text, missing }, or null until it's known), and
+// `ctx.backlinks`, unless they're hidden, the days that link to this day and to its boxes, by
+// link id (see links.js).
 //
 // A block's stop is `blk:<its day>:<its key>`, its data { kind, block, own, date, boxOnly }: `own`
 // when it can be written in, `date` the day whose journal it's in, and `boxOnly` when it's shown
@@ -29,6 +32,12 @@ export function dayRows(ctx) {
   const right = ctx.narrow ? [piece('Tab calendar, tasks', { fg: theme.faint })] : viewSwitch('day', theme);
   rows.push({ line: spread([piece(near !== undefined ? NEAR[near] : '', { fg: theme.accent, bold: true })], right, cw), margin: 1 });
   rows.push({ line: spread([piece(fullDay(day, today), { bold: true })], [piece('[ ‹   › ]', { fg: theme.muted })], cw), margin: 1 });
+  const linked = ctx.backlinks?.[linkId(day)] ?? [];
+  if (linked.length) {
+    const days = linked.map((d) => shortDay(d, today)).join(' · ');
+    rows.push({ line: [piece('Linked from ', { fg: theme.muted }), piece(days)], margin: 1, stop: 'backlinks', data: { kind: 'backlinks', dates: linked } });
+    ctx.picker('backlinks', rows, { lead: [], margin: 1 });
+  }
   rows.push({ line: [] });
 
   const when = near !== undefined ? ['yesterday', 'today', 'tomorrow'][near + 1] : `on ${shortDay(day, today)}`;
@@ -175,7 +184,10 @@ function boxRows(ctx, rows, key, box, { header = [], data = { kind: 'boxHeader',
   const lead = [piece('▎', { fg: colors.text }), piece(' ')];
   const chip = label ? piece(` ● ${label.name} `, { fg: colors.text, bg: colors.chip }) : piece(' Notes ', { fg: theme.muted, bg: theme.chip });
   const pinnedOn = data.kind === 'boxHeader' && ctx.pinnedFrom.has(box.id) ? [piece(' · pinned to the days after', { fg: theme.muted })] : [];
-  rows.push({ line: [...lead, chip, ...header, ...pinnedOn], margin: 1, bg: colors.box, stop: key, data: { ...data, own: true, date } });
+  // The days that link to it; Enter on its label opens one.
+  const linked = data.kind === 'boxHeader' && box.id ? (ctx.backlinks?.[linkId(date, box.id)] ?? []) : [];
+  const linkedFrom = linked.length ? [piece(` · linked from ${linked.length === 1 ? shortDay(linked[0], ctx.today) : `${linked.length} days`}`, { fg: theme.muted })] : [];
+  rows.push({ line: [...lead, chip, ...header, ...pinnedOn, ...linkedFrom], margin: 1, bg: colors.box, stop: key, data: { ...data, own: true, date, linked } });
   ctx.picker(key, rows, { lead, margin: 1, bg: colors.box });
   boxBlockRows(ctx, rows, box, { lead, bg: colors.box, w: w - 6, date, boxOnly });
 }
@@ -221,6 +233,10 @@ function blockRows(ctx, rows, key, block, { margin, w, lead, bg, own, date, boxO
       const caption = shown.lines ? [piece(block.alt, { fg: theme.muted, italic: true })] : [];
       push([...what, ...caption, ...note], shown.lines ? { part: key } : stop);
     }
+  } else if (block.kind === 'figure') {
+    // Its page can't run here: a line naming it, which Enter opens in the browser.
+    const line = [piece('[figure] ', { fg: theme.muted }), piece(block.title || 'Figure'), piece(' · interactive, Enter opens it in your browser', { fg: theme.faint })];
+    wrap(line, w).forEach((l, i) => push(l, i === 0 ? stop : { part: key }));
   } else {
     textRows(ctx, rows, key, block, { margin, w, lead, bg, own, date, boxOnly });
   }
@@ -250,24 +266,31 @@ function textRows(ctx, rows, key, block, { margin, w, lead, bg, own, date, boxOn
     const unicode = writing === part.from || writing === part.from + 1 ? null : latexToUnicode(part.math);
     return unicode ? { text: unicode, style: { fg: theme.math, italic: true } } : { text: `$${part.math}$`, style: { fg: theme.math } };
   };
-  const parts = block.inline.map((part) =>
-    part.math !== undefined
-      ? { ...formula(part), from: part.from, atom: true }
-      : {
-          text: part.text,
-          from: part.from,
-          atom: part.atom,
-          style: {
-            ...style,
-            bold: style.bold || has(part, 'bold'),
-            italic: has(part, 'italic'),
-            strike: has(part, 'strike'),
-            underline: has(part, 'underline') || has(part, 'link'),
-            fg: has(part, 'link') ? theme.accent : style.fg,
-            bg: has(part, 'code') ? theme.chip : style.bg,
-          },
-        },
-  );
+  // A link to a day or a box reads as where it goes, as a link does; one to a box that's gone,
+  // faint and struck through.
+  const link = (part) => {
+    const shown = ctx.link(part.link);
+    const look = shown?.missing ? { fg: theme.faint, strike: true } : { fg: theme.accent, underline: true };
+    return { text: shown?.text ?? part.text, from: part.from, atom: true, style: { bold: style.bold, ...look } };
+  };
+  const parts = block.inline.map((part) => {
+    if (part.link) return link(part);
+    if (part.math !== undefined) return { ...formula(part), from: part.from, atom: true };
+    return {
+      text: part.text,
+      from: part.from,
+      atom: part.atom,
+      style: {
+        ...style,
+        bold: style.bold || has(part, 'bold'),
+        italic: has(part, 'italic'),
+        strike: has(part, 'strike'),
+        underline: has(part, 'underline') || has(part, 'link'),
+        fg: has(part, 'link') ? theme.accent : style.fg,
+        bg: has(part, 'code') ? theme.chip : style.bg,
+      },
+    };
+  });
   const prefix = lineWidth(lead) + lineWidth(quote) + width(first);
   const lines = layoutText(parts, Math.max(1, w - lineWidth(quote) - width(first)), caret);
   lines.forEach((line, i) => {

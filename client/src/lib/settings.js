@@ -1,8 +1,9 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
-// Appearance settings: this browser's own, kept in its storage and not synced, so a phone can
-// stay dark while a laptop is light. index.html applies them before the page first draws; the
-// values become data attributes on <html> that styles.css reads.
+// Appearance settings, and whether backlinks show: this browser's own, kept in its storage and
+// not synced, so a phone can stay dark while a laptop is light. index.html applies them before the page first draws; the
+// values become data attributes on <html> that styles.css reads, and the page's width a CSS
+// variable.
 const KEY = 'almanac.settings';
 
 export const MODES = [
@@ -18,6 +19,12 @@ export const THEMES = [
   { id: 'plum', name: 'Plum' },
   { id: 'sand', name: 'Sand' },
   { id: 'graphite', name: 'Graphite' },
+];
+
+// Whether a day and a notes box show the days whose journals link to them.
+export const BACKLINKS = [
+  { id: 'show', name: 'Show them' },
+  { id: 'hide', name: 'Hide them' },
 ];
 
 // Grouped by kind in Settings. An id is lowercase letters only, as index.html checks.
@@ -38,17 +45,28 @@ export const FONTS = [
   { id: 'courier', kind: 'Monospaced', name: 'Courier Prime', note: 'Like a typewriter' },
 ];
 
-const DEFAULTS = { mode: 'system', theme: 'paper', font: 'system' };
-const CHOICES = { mode: MODES, theme: THEMES, font: FONTS };
+// How wide a journal page can get, in pixels, its margins included: from WIDTH_MIN to WIDTH_MAX
+// in steps of WIDTH_STEP, WIDTH_MAX meaning as wide as the pane allows. It becomes --page-width on
+// <html>, which index.html also sets before the page first draws.
+export const WIDTH_MIN = 560;
+export const WIDTH_MAX = 1600;
+export const WIDTH_STEP = 20;
+export const WIDTH_DEFAULT = 960;
+export const isFullWidth = (width) => width >= WIDTH_MAX;
+const isWidth = (width) => Number.isInteger(width) && width >= WIDTH_MIN && width <= WIDTH_MAX;
+
+const DEFAULTS = { mode: 'system', theme: 'paper', font: 'system', backlinks: 'show', width: WIDTH_DEFAULT };
+const CHOICES = { mode: MODES, theme: THEMES, font: FONTS, backlinks: BACKLINKS };
 const listeners = new Set();
 
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const settings = { ...DEFAULTS };
-    for (const key of Object.keys(DEFAULTS)) {
+    for (const key of Object.keys(CHOICES)) {
       if (CHOICES[key].some((c) => c.id === saved[key])) settings[key] = saved[key];
     }
+    if (isWidth(saved.width)) settings.width = saved.width;
     return settings;
   } catch {
     return { ...DEFAULTS };
@@ -60,10 +78,13 @@ let settings = load();
 // The same as index.html does at load: the defaults leave the attribute off.
 function apply() {
   const root = document.documentElement;
-  for (const key of Object.keys(DEFAULTS)) {
+  for (const key of Object.keys(CHOICES)) {
     if (settings[key] === DEFAULTS[key]) delete root.dataset[key];
     else root.dataset[key] = settings[key];
   }
+  const { width } = settings;
+  if (width === WIDTH_DEFAULT) root.style.removeProperty('--page-width');
+  else root.style.setProperty('--page-width', isFullWidth(width) ? 'none' : `${width}px`);
 }
 
 export function setSetting(key, value) {
@@ -90,4 +111,17 @@ export function useSettings() {
 export function isDark() {
   const { mode } = document.documentElement.dataset;
   return mode ? mode === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+// isDark as it changes: with the setting, and with the system's, while it's matched.
+export function useDark() {
+  const { mode } = useSettings();
+  const [system, setSystem] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  useEffect(() => {
+    const query = matchMedia('(prefers-color-scheme: dark)');
+    const changed = () => setSystem(query.matches);
+    query.addEventListener('change', changed);
+    return () => query.removeEventListener('change', changed);
+  }, []);
+  return mode === 'system' ? system : mode === 'dark';
 }

@@ -6,7 +6,7 @@ import { lineWidth, width } from '../src/text.js';
 import { makeTheme } from '../src/theme.js';
 import { calendarLines, calendarStart, calendarWeeks, weekStart } from '../src/views/calendar.js';
 import { findStop, paneLines, scrollTo, sectionStop, stopsOf } from '../src/views/pane.js';
-import { DATE_SLOT, taskLine } from '../src/views/rows.js';
+import { COUNT_SLOT, DATE_SLOT, taskLine } from '../src/views/rows.js';
 import { statusLine } from '../src/views/status.js';
 import { groupTasks } from '../src/views/tasks.js';
 import { blocks } from './helpers.js';
@@ -31,14 +31,32 @@ describe('a task’s line', () => {
     expect(long.trimEnd().endsWith(relativeDay(list[3].due, today))).toBe(true);
   });
 
-  it('lines up categories and due dates down a list, the dates against the right edge', () => {
+  it('lines up categories, subtask counts and due dates down a list, the dates against the right edge', () => {
     const lines = list.map((t) => text(taskLine(t, { w: 60, theme, today })));
     // The last " paper " is the chip: one title has the word in it too.
     const chipEnds = lines.map((l) => width(l.slice(0, l.lastIndexOf(' paper ') + ' paper '.length)));
     expect(new Set(chipEnds).size).toBe(1);
-    expect(chipEnds[0]).toBe(60 - DATE_SLOT - 2);
+    expect(chipEnds[0]).toBe(60 - DATE_SLOT - 2 - COUNT_SLOT - 2);
     expect(lines[0].endsWith(relativeDay(list[0].due, today))).toBe(true);
-    expect(lines[1]).toMatch(/1\/2 {2} paper .*Tomorrow$/);
+    expect(lines[1]).toMatch(/ paper {3}1\/2 .*Tomorrow$/);
+  });
+
+  it('starts every subtask count in one column, however wide, and with the category showing or not', () => {
+    const counted = [
+      task('referee report', { due: addDays(today, -2), category: 'paper', subtasks: 3, subtasks_done: 1 }),
+      task('read new TESS paper', { category: 'observing', subtasks: 12, subtasks_done: 10 }),
+      task('submit abstract', { due: addDays(today, 1), subtasks: 2 }),
+    ];
+    const at = (line) => width(line.slice(0, line.search(/\d+\/\d+/)));
+    for (const opts of [{ w: 60 }, { w: 43, quietCategory: true }, { w: 43, quietCategory: true, cursor: true }]) {
+      const lines = counted.map((t) => text(taskLine(t, { theme, today, ...opts })));
+      expect(lines.map(at)).toEqual(lines.map(() => opts.w - DATE_SLOT - 2 - COUNT_SLOT));
+    }
+    // On the cursor's line, the category shows before the count rather than moving it.
+    const short = task('draft intro', { category: 'paper', subtasks: 5, subtasks_done: 5 });
+    const cursorLine = text(taskLine(short, { w: 43, theme, today, quietCategory: true, cursor: true }));
+    expect(cursorLine).toMatch(/ paper {3}5\/5 /);
+    expect(at(cursorLine)).toBe(43 - DATE_SLOT - 2 - COUNT_SLOT);
   });
 
   it('in a list grouped by category, shows the category only on the cursor’s line', () => {

@@ -67,7 +67,7 @@ export function writeDay(act, date, build) {
 }
 
 export const blocks = {
-  // A paragraph of strings, { text, marks } and { math } parts.
+  // A paragraph of strings, { text, marks }, { math } and { link, label } parts.
   para(parent, ...parts) {
     const p = new Y.XmlElement('paragraph');
     parent.push([p]);
@@ -79,6 +79,12 @@ export const blocks = {
           const m = new Y.XmlElement('inlineMath');
           m.setAttribute('latex', part.math);
           return m;
+        }
+        if (part.link !== undefined) {
+          const l = new Y.XmlElement('itemRef');
+          l.setAttribute('id', part.link);
+          l.setAttribute('label', part.label ?? '');
+          return l;
         }
         const t = new Y.XmlText();
         t.insert(0, part.text, part.marks);
@@ -165,5 +171,7 @@ export const KEYS = {
   altDown: '\x1b[1;3B',
   ctrlR: '\x12',
   ctrlU: '\x15',
+  ctrlO: '\x0f',
+  backspace: '\x7f',
   left: '\x1b[D',
 };
