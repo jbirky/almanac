@@ -37,7 +37,7 @@ function blockMarkdown(block, ctx) {
   if (block.kind === 'math') return `$$${block.latex}$$`;
   if (block.kind === 'rule') return '---';
   const text = inlineMarkdown(block.inline);
-  if (block.style === 'code') return `\`\`\`\n${text}\n\`\`\``;
+  if (block.style === 'code') return `\`\`\`${block.language ?? ''}\n${text}\n\`\`\``;
   if (!text.trim()) return null;
   const quote = '> '.repeat(block.quote);
   const indent = '  '.repeat(block.indent);
@@ -47,10 +47,11 @@ function blockMarkdown(block, ctx) {
   return `${quote}${indent}${marker}${text}`;
 }
 
-// A task as a checklist item: "- [ ] submit abstract · due Fri, Oct 30 · paper · 2/5 subtasks".
+// A task as a checklist item: "- [ ] submit abstract · due Fri, Oct 30 · paper · 2/5 subtasks",
+// with the address it links to (its paper's, say) after its title.
 export function taskLine(t, today = localDate()) {
   if (!t) return '- [ ] (a task that hasn’t synced to this machine yet)';
-  const parts = [t.title || '(no title)', t.due && `due ${shortDay(t.due, today)}`, t.category, t.subtasks && `${t.subtasks_done}/${t.subtasks} subtasks`];
+  const parts = [t.title || '(no title)', t.link, t.due && `due ${shortDay(t.due, today)}`, t.category, t.subtasks && `${t.subtasks_done}/${t.subtasks} subtasks`];
   return `- [${t.status === 'done' ? 'x' : ' '}] ${parts.filter(Boolean).join(' · ')}`;
 }
 

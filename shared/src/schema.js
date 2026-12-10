@@ -3,8 +3,9 @@
 // which holds a Yjs document that merges updates instead.
 // Left over from the earlier version and no longer used by the app, but kept so their
 // changes still sync and replay: items.scheduled (folded into due), views and types.
-// props holds a task's category (key 'category') and its place among that category's tasks in
-// the list (key 'position': a number), a label's color (key 'color': a palette name, or
+// props holds a task's category (key 'category'), its place among that category's tasks in
+// the list (key 'position': a number) and the web address it links to (key 'link', such as a
+// paper's page, from a link in the task box: shared/src/papers.js), a label's color (key 'color': a palette name, or
 // "#rrggbb" for one picked by hand), and the task list's order of categories (row
 // 'settings/categoryOrder': a list of names). On a journal day, key 'pin' (row
 // '<day id>/pin/<box id>') pins one of its notes boxes to the days after it: { box, until },

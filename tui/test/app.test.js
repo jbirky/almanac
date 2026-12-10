@@ -112,6 +112,33 @@ describe('the full-screen app', () => {
     await app.see('TASKS');
   });
 
+  it('names a task for the paper a link in the task box names, and opens the link with f', async () => {
+    const feed = `<feed><entry><id>http://arxiv.org/abs/1706.03762v7</id><title>Attention Is All You Need</title>
+      <published>2017-06-12T17:57:34Z</published><author><name>Ashish Vaswani</name></author><author><name>Noam Shazeer</name></author>
+      <author><name>Niki Parmar</name></author></entry></feed>`;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(feed, { headers: { 'Content-Type': 'application/atom+xml' } })));
+    vi.stubEnv('DISPLAY', '');
+    vi.stubEnv('WAYLAND_DISPLAY', '');
+    cleanups.push(() => (vi.unstubAllGlobals(), vi.unstubAllEnvs()));
+    const { replica, paths } = seededCopy();
+    const app = renderApp(replica, paths);
+    await app.see('Due today');
+    await app.press('a');
+    await app.see('ADD TASK');
+    await app.press('https://arxiv.org/abs/1706.03762 #toread');
+    await app.see('arXiv:1706.03762 ↗');
+    await app.press(KEYS.enter);
+    await app.see('Added Vaswani et al. 2017, Attention Is All You Need');
+    expect(fetch).toHaveBeenCalledWith('https://export.arxiv.org/api/query?id_list=1706.03762', expect.anything());
+    const added = replica.queries.openTasks().find((t) => t.category === 'toread');
+    expect(added).toMatchObject({ title: 'Vaswani et al. 2017, Attention Is All You Need', link: 'https://arxiv.org/abs/1706.03762' });
+    await app.press(KEYS.escape);
+    await app.cursorTo('tasks', 'Vaswani et al. 2017');
+    await app.see('f open link');
+    await app.press('f');
+    await app.see('No display to open it on here: https://arxiv.org/abs/1706.03762');
+  });
+
   it('checks off, deletes and brings back a task in the list', async () => {
     const { replica, paths, ids } = seededCopy();
     const app = renderApp(replica, paths);

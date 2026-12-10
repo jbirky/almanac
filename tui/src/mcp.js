@@ -3,7 +3,19 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { fullDay, hostsOf, localDate } from '@almanac/shared';
-import { addFigure, addTask, attachFiles, dayText, describeTask, fileSize, logText, searchText, taskListText } from './commands.js';
+import {
+  addFigure,
+  addTask,
+  attachFiles,
+  dayText,
+  describeTask,
+  fileSize,
+  findTaskPaper,
+  logText,
+  paperNote,
+  searchText,
+  taskListText,
+} from './commands.js';
 import { readCopy, withCopy } from './copy.js';
 
 // `almanac mcp`: Almanac as an MCP server, over stdin and stdout, for Claude Code, Claude Desktop
@@ -59,8 +71,9 @@ const tool = (work) => async (args) => {
 };
 
 // The MCP server, its tools working on the copy at `paths`, synced with `server`. `fetchText`
-// fetches a figure's scripts (tests give their own); `now` is the time (tests fix it).
-export function createMcpServer({ paths, server, fetchText, now = () => new Date() }) {
+// fetches a figure's scripts and `lookupPaper` a task's paper (tests give their own); `now` is
+// the time (tests fix it).
+export function createMcpServer({ paths, server, fetchText, lookupPaper, now = () => new Date() }) {
   const mcp = new McpServer({ name: 'almanac', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   const today = () => localDate(now());
 
@@ -117,7 +130,7 @@ export function createMcpServer({ paths, server, fetchText, now = () => new Date
     {
       title: 'Add a task',
       description:
-        'Adds a task to the task list, read as the app’s task box reads a line: the first #word is its category (an existing one whatever its case, else a new one), and a date in the text ("fri", "oct 30", "in 5 days") is its due date. Example: "submit abstract fri #paper".',
+        'Adds a task to the task list, read as the app’s task box reads a line: the first #word is its category (an existing one whatever its case, else a new one), and a date in the text ("fri", "oct 30", "in 5 days") is its due date. A paper’s link in it (arXiv, a DOI, ADS) is looked up: the task is named for the paper ("Vaswani et al. 2017, Attention Is All You Need") and links to it. Examples: "submit abstract fri #paper", "https://arxiv.org/abs/1706.03762 #toread".',
       inputSchema: {
         text: z.string().describe('The task, as typed in the task box.'),
         due: z.string().optional().describe('A due date to use when the text names none: YYYY-MM-DD or words.'),
@@ -126,9 +139,13 @@ export function createMcpServer({ paths, server, fetchText, now = () => new Date
     },
     tool(async ({ text: line, due }) => {
       const dueDate = due ? readDate(due, now()) : null;
-      const { result, note } = await write({ cmd: 'add', text: line, due: dueDate }, (replica) => ({ task: addTask(replica, line, dueDate) }));
+      const paper = await findTaskPaper(line, lookupPaper ? { lookup: lookupPaper } : {});
+      const citation = paper?.citation ?? null;
+      const { result, note } = await write({ cmd: 'add', text: line, due: dueDate, citation }, (replica) => ({
+        task: addTask(replica, line, dueDate, { citation }),
+      }));
       const { task } = result;
-      return `Added ${describeTask(task, today())}${task.isNew ? ' (a new category)' : ''}.${note}`;
+      return `Added ${describeTask(task, today())}${task.isNew ? ' (a new category)' : ''}.${paperNote(paper)}${note}`;
     }),
   );
 

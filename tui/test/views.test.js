@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { BODY_FIELD, addDays, relativeDay } from '@almanac/shared';
 import { readJournal } from '../src/journal/layout.js';
+import { journalMarkdown } from '../src/journal/markdown.js';
 import { lineWidth, width } from '../src/text.js';
 import { makeTheme } from '../src/theme.js';
 import { calendarLines, calendarStart, calendarWeeks, weekStart } from '../src/views/calendar.js';
+import { dayRows } from '../src/views/day.js';
 import { findStop, paneLines, scrollTo, sectionStop, stopsOf } from '../src/views/pane.js';
 import { COUNT_SLOT, DATE_SLOT, taskLine } from '../src/views/rows.js';
 import { statusLine } from '../src/views/status.js';
@@ -29,6 +31,14 @@ describe('a task’s line', () => {
     const long = text(taskLine(list[3], { w: 60, theme, today }));
     expect(long).toContain('…');
     expect(long.trimEnd().endsWith(relativeDay(list[3].due, today))).toBe(true);
+  });
+
+  it('marks a task that links to a page with ↗ after its title, even a title cut to fit', () => {
+    const link = 'https://arxiv.org/abs/1706.03762';
+    expect(text(taskLine(task('Vaswani et al. 2017, Attention', { link }), { w: 60, theme, today }))).toMatch(/^\[ \] Vaswani et al\. 2017, Attention ↗ +$/);
+    const cut = taskLine({ ...list[3], link }, { w: 60, theme, today });
+    expect(lineWidth(cut)).toBe(60);
+    expect(text(cut)).toMatch(/… ↗ /);
   });
 
   it('lines up categories, subtask counts and due dates down a list, the dates against the right edge', () => {
@@ -281,5 +291,65 @@ describe('reading a day’s journal', () => {
     expect(read[11]).toMatchObject({ kind: 'image', file: 'file-1', alt: 'plot', width: 800, height: 600 });
     expect(plain(read[12])).toBe('from a newer version');
     expect(read[12].editable).toBe(false);
+  });
+});
+
+describe('a code block', () => {
+  // A journal of code blocks, each [language, code], as TipTap stores them.
+  const journal = (...codes) => {
+    const doc = new Y.Doc();
+    const body = doc.getXmlFragment(BODY_FIELD);
+    for (const [language, code] of codes) blocks.element(body, 'codeBlock', language ? { language } : {}, (c) => c.insert(0, [new Y.XmlText(code)]));
+    return doc;
+  };
+  // The day's rows from its blocks, with nothing else in the day.
+  const rows = (doc) =>
+    dayRows({
+      day: today,
+      today,
+      theme,
+      w: 80,
+      blocks: readJournal(doc),
+      dueTasks: { due: [], overdue: [], finished: [] },
+      pinned: [],
+      picker: () => {},
+      typed: () => null,
+      preview: () => null,
+      link: () => null,
+    });
+  // Each piece of the rows holding `text`, joined into words as drawn.
+  const looks = (rowsOf, text) => {
+    const row = rowsOf.find((r) => r.line.map((p) => p.text).join('').includes(text));
+    const words = [];
+    for (const p of row.line) {
+      const last = words.at(-1);
+      if (last && last.fg === p.fg && last.italic === p.italic && /\S/.test(p.text) && /\S$/.test(last.text)) last.text += p.text;
+      else words.push({ ...p });
+    }
+    return Object.fromEntries(words.filter((p) => p.text.trim()).map((p) => [p.text, p]));
+  };
+
+  it('is colored by its language’s syntax, as on the web, on its own background', () => {
+    const doc = journal(['py', 'def fit(n=3):  # priors\n    return None']);
+    expect(readJournal(doc)[0]).toMatchObject({ style: 'code', language: 'py' });
+    const shown = rows(doc);
+    const first = looks(shown, 'def fit');
+    expect(first.def.fg).toBe(theme.label('purple').text);
+    expect(first.fit.fg).toBe(theme.label('blue').text);
+    expect(first['3'].fg).toBe(theme.label('orange').text);
+    expect(first['#']).toMatchObject({ fg: theme.muted, italic: true });
+    expect(looks(shown, 'return').None.fg).toBe(theme.label('orange').text);
+    for (const p of Object.values(first)) expect(p.bg).toBe(theme.chip);
+  });
+
+  it('stays in the text’s color with no language, or one it doesn’t know', () => {
+    for (const language of [null, 'klingon']) {
+      const shown = looks(rows(journal([language, 'def fit(): return None'])), 'def');
+      expect(Object.values(shown).every((p) => p.fg === undefined && p.bg === theme.chip)).toBe(true);
+    }
+  });
+
+  it('reads as Markdown fenced in its language', () => {
+    expect(journalMarkdown(journal(['python', 'x = 1\ny = 2'], [null, 'plain']))).toBe('```python\nx = 1\ny = 2\n```\n\n```\nplain\n```');
   });
 });

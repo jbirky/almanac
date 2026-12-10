@@ -2,8 +2,10 @@ import { journalId, shortDay } from '@almanac/shared';
 import { BoxEditor, useBoxesById } from './editor/BoxEditor.jsx';
 import { useBodyDoc } from './editor/NoteEditor.jsx';
 import { PinIcon } from './icons.jsx';
+import { FocusButton } from './FocusButton.jsx';
 import { colorProps } from '../lib/color.js';
 import { action } from '../lib/db.js';
+import { enterFocus } from '../lib/focus.js';
 import { useQuery } from '../lib/hooks.js';
 
 // The notes boxes pinned on earlier days, at the top of a day's page. Each is the box itself, in
@@ -34,7 +36,7 @@ function PinnedFrom({ date, ids, day, today, labels, onSelect }) {
     const id = box.getAttribute('id');
     const label = labels.find((l) => l.id === box.getAttribute('label')) ?? null;
     return (
-      <div key={id} className={`note-box pinned${label ? '' : ' unlabeled'}`} {...colorProps(label?.color)}>
+      <div key={id} className={`note-box pinned${label ? '' : ' unlabeled'}`} data-box-id={id} {...colorProps(label?.color)}>
         <div className="note-box-header">
           {label && (
             <span className="label-chip">
@@ -48,6 +50,7 @@ function PinnedFrom({ date, ids, day, today, labels, onSelect }) {
               {from}
             </button>
           </span>
+          <FocusButton onClick={() => enterFocus(day, id)} />
           <button className="unpin" onClick={() => action.unpinBox(date, id, day)} title="Stop showing it here and on the days after">
             Unpin
           </button>

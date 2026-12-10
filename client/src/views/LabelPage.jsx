@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { addDays, journalId, shortDay } from '@almanac/shared';
 import { BoxEditor, addBox, removeBox, useBoxes } from '../components/editor/BoxEditor.jsx';
+import { FocusButton } from '../components/FocusButton.jsx';
+import { enterFocus } from '../lib/focus.js';
 import { LabelEditor } from '../components/editor/NoteBox.jsx';
 import { useBodyDoc } from '../components/editor/NoteEditor.jsx';
 import { colorProps } from '../lib/color.js';
@@ -182,6 +184,7 @@ function LabelDay({ date, label, today, onSelect }) {
       </h2>
       {boxes.map((box) => (
         <div key={keyOf(box)} className="note-box">
+          {box.getAttribute('id') && <FocusButton floating onClick={() => enterFocus(date, box.getAttribute('id'))} />}
           <BoxEditor
             box={box}
             noteId={noteId}

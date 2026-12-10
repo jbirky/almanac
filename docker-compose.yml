@@ -14,6 +14,9 @@ services:
       # link, separated by spaces or commas. A link lets anyone who has it read the calendar, so
       # set it in a .env file beside this one (git leaves it out), not here.
       ALMANAC_CALENDARS: ${ALMANAC_CALENDARS:-}
+      # An ADS API token (https://ui.adsabs.harvard.edu/user/settings/token), to name a task for
+      # the paper an ADS link in the task box names. arXiv and DOI links need none. Set it in .env.
+      ADS_API_TOKEN: ${ADS_API_TOKEN:-}
 
 volumes:
   almanac-data:

@@ -6,14 +6,18 @@ import {
   MATCH_END,
   MATCH_START,
   eventTime,
+  findPaperLink,
   fullDay,
   isFigureFile,
   journalId,
   localDate,
+  lookupPaper,
   matchCategory,
   newId,
   parseCapture,
   shortDay,
+  shortRef,
+  titleWithPaper,
 } from '@almanac/shared';
 import { prepareFigure } from './figures.js';
 import { ImageError, altText, prepareImage } from './images.js';
@@ -23,16 +27,39 @@ import { groupTasks } from './views/tasks.js';
 
 // A task from a line such as "submit abstract fri #paper", read as the web's task box reads it:
 // the first #word is its category (one in use whatever its case, else a new one) and the first
-// date its due date, else `due`. Returns what was added, with `isNew` for a new category.
-export function addTask(replica, text, due = null) {
+// date its due date, else `due`. A paper's link in it (arXiv, DOI, ADS) is kept as the task's
+// link, and named by `citation` (from findTaskPaper) or else by its short name. Returns what was
+// added, with `isNew` for a new category.
+export function addTask(replica, text, due = null, { citation = null } = {}) {
   const parsed = parseCapture(text);
   if (!parsed.title) throw new Error('Nothing to add: the task needs a title.');
   const categories = replica.queries.categories();
   const category = parsed.category ? matchCategory(parsed.category, categories) : null;
   const task = { title: parsed.title, due: parsed.due ?? due, category };
+  const paper = findPaperLink(parsed.title);
+  if (paper) Object.assign(task, { title: titleWithPaper(parsed.title, paper, citation), link: paper.url });
   task.id = replica.act('captureTask', task);
   return { ...task, isNew: Boolean(category && !categories.includes(category)) };
 }
+
+// The paper a task line links to, looked up to name the task for it, before addTask: { name,
+// citation } ("arXiv:1706.03762", "Vaswani et al. 2017, Attention Is All You Need"), or { name,
+// error } if it can't be looked up; null for a line without one. ADS links need an API token
+// in ADS_API_TOKEN. `lookup` is shared's lookupPaper (tests give their own).
+export async function findTaskPaper(text, { lookup = lookupPaper } = {}) {
+  const paper = findPaperLink(parseCapture(text).title);
+  if (!paper) return null;
+  const name = shortRef(paper);
+  try {
+    const { citation } = await lookup(paper, { adsToken: process.env.ADS_API_TOKEN || null });
+    return { name, citation };
+  } catch (err) {
+    return { name, error: err.message };
+  }
+}
+
+// A note on a paper that couldn't be looked up, for after "Added ...".
+export const paperNote = (paper) => (paper?.error ? ` Couldn’t look up the paper (${paper.error.replace(/\.$/, '')}), so it’s named ${paper.name}.` : '');
 
 // "submit abstract · due Fri, Oct 30 · paper"
 export function describeTask({ title, due, category }, today) {
@@ -103,7 +130,7 @@ function appendFiles(replica, added, date) {
 // What a running TUI does for other processes (copy.js): the shell's commands, and the MCP
 // server's writes. Each request is { cmd, ... }.
 export const requestHandler = (replica) => async (request) => {
-  if (request.cmd === 'add') return { task: addTask(replica, request.text, request.due ?? null) };
+  if (request.cmd === 'add') return { task: addTask(replica, request.text, request.due ?? null, { citation: request.citation }) };
   if (request.cmd === 'log') return { date: logText(replica, request.text, request.date) };
   if (request.cmd === 'attach') return { images: await attachFiles(replica, request.files, request.date) };
   if (request.cmd === 'figure') return { figure: await addFigure(replica, request.html, { date: request.date, title: request.title }) };

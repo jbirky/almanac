@@ -128,6 +128,61 @@ with sync_playwright() as p:
     phone.screenshot(path=f"{OUT}/{BROWSER}-figure-phone.png")
     step("it reaches the phone and runs there without fetching the script")
 
+    # Edited in place: the source shows the CDN script linked again, not written in.
+    figure.hover()
+    figure.get_by_role("button", name="Edit the HTML of Band Kernels").click()
+    source = figure.locator("textarea.figure-source")
+    expect(source).to_be_focused()
+    text = source.input_value()
+    assert f'<script src="{LIB}"></script>' in text, text[:400]
+    assert "fakeChart = {" not in text and "data-almanac-src" not in text
+    edited = text.replace("<title>Band Kernels</title>", "<title>Band Kernels, edited</title>").replace("<h1>Band Kernels</h1>", "<h1>Kernels v2</h1>")
+    source.fill(edited)
+    source.press("Control+Enter")
+    expect(frame.locator("h1")).to_have_text("Kernels v2")
+    expect(frame.locator("#lib")).to_have_text("lib 1.0")
+    expect(figure.locator(".figure-preview-note")).to_be_visible()
+    expect(figure.locator(".figure-title")).to_have_text("Band Kernels")
+    figure.scroll_into_view_if_needed()
+    page.screenshot(path=f"{OUT}/{BROWSER}-figure-edit.png")
+    step("Edit HTML shows the page's source with its CDN script linked again, and Ctrl+Enter previews the edit in the frame")
+
+    figure.get_by_role("button", name="Save").click()
+    expect(source).to_have_count(0)
+    expect(figure.locator(".figure-preview-note")).to_have_count(0)
+    expect(figure.locator(".figure-title")).to_have_text("Band Kernels, edited")
+    expect(frame.locator("h1")).to_have_text("Kernels v2")
+    expect(frame.locator("#lib")).to_have_text("lib 1.0")
+    assert fetched == [LIB], fetched
+    step("saved, the figure takes the new page and its <title>, its script written back in without fetching it again")
+
+    after.click()
+    page.keyboard.press("Control+z")
+    expect(figure.locator(".figure-title")).to_have_text("Band Kernels")
+    expect(frame.locator("h1")).to_have_text("Band Kernels")
+    page.keyboard.press("Control+Shift+z")
+    expect(figure.locator(".figure-title")).to_have_text("Band Kernels, edited")
+    expect(frame.locator("h1")).to_have_text("Kernels v2")
+    step("undo brings the page from before the edit back, and redo the edit")
+
+    figure.hover()
+    with page.expect_download() as download:
+        figure.get_by_role("button", name="Export Band Kernels, edited as an HTML file").click()
+    assert download.value.suggested_filename == "Band Kernels, edited.html", download.value.suggested_filename
+    exported = open(download.value.path(), encoding="utf-8").read()
+    assert "<h1>Kernels v2</h1>" in exported and "window.fakeChart = { version: '1.0' };" in exported, exported[:400]
+    assert f'src="{LIB}"' not in exported.replace("data-almanac-src", "")
+    step("Export saves the page as an .html file named for it, its script written in, so it opens anywhere")
+
+    page.wait_for_timeout(1200)
+    sync_now(page)
+    sync_now(phone)
+    expect(phone.locator(".prose .figure-block .figure-title")).to_have_text("Band Kernels, edited", timeout=10000)
+    expect(phone.frame_locator(".figure-block iframe").locator("h1")).to_have_text("Kernels v2")
+    expect(phone.frame_locator(".figure-block iframe").locator("#lib")).to_have_text("lib 1.0")
+    assert phone_fetched == [], phone_fetched
+    step("the edit reaches the phone, which runs it without fetching the script")
+
     figure.locator(".figure-head").click()
     expect(page.locator(".figure-block.selected")).to_have_count(1)
     page.keyboard.press("Backspace")

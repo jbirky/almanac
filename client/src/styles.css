@@ -466,11 +466,11 @@ main {
 
 /* Tasks */
 
-.task-input {
+.task-input-line {
   position: relative;
 }
 
-.task-input:has(.capture-preview) input {
+.task-input-line:has(.capture-preview) input {
   padding-right: 180px;
 }
 
@@ -488,6 +488,162 @@ main {
 .capture-preview .category-chip {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Under the task box: the paper a link in it names. */
+.paper-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--accent);
+}
+
+.paper-preview svg {
+  flex: none;
+  margin-top: 2.5px;
+}
+
+.paper-preview > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paper-citation {
+  color: var(--text);
+}
+
+/* Why it couldn't be looked up, in full. */
+.paper-preview > .paper-failed {
+  color: var(--muted);
+  white-space: normal;
+}
+
+/* The paper search in the literature box, and the papers it finds. */
+.paper-search {
+  margin: 4px 0 6px;
+}
+
+.paper-search input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.paper-results {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.paper-results li {
+  display: flex;
+  align-items: flex-start;
+}
+
+.paper-results li + li {
+  border-top: 1px solid var(--line);
+}
+
+/* The mark (add, or added) beside the title, the authors and journal under it. */
+.paper-result-add {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  column-gap: 6px;
+  padding: 6px 4px 6px 8px;
+  border-radius: 0;
+  text-align: left;
+}
+
+.paper-result-add:focus-visible {
+  outline: none;
+}
+
+.paper-results li:not(.added):has(> .paper-result-add:hover),
+.paper-results li:has(> .paper-result-add:focus-visible) {
+  background: var(--accent-soft);
+}
+
+.paper-result-mark {
+  grid-row: 1 / 3;
+  display: flex;
+  padding-top: 3px;
+  color: var(--accent);
+}
+
+.paper-result-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.paper-result-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--muted);
+}
+
+.paper-results li.added .paper-result-add {
+  cursor: default;
+}
+
+.paper-results li.added .paper-result-title {
+  color: var(--muted);
+}
+
+.paper-results .task-link {
+  margin: 5px 4px 0 0;
+}
+
+.paper-search-note {
+  margin: 4px 2px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.paper-search-close {
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.paper-search-close:hover {
+  text-decoration: underline;
+}
+
+/* After a task's title: the page it links to, such as its paper. */
+.task-link {
+  display: flex;
+  flex: none;
+  padding: 3px;
+  color: var(--muted);
+  border-radius: 4px;
+}
+
+.task-link:hover,
+.task-link:focus-visible {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .task-group h2 {
@@ -1281,6 +1437,133 @@ main {
   overflow-x: auto;
 }
 
+/* A code block's language, in its top right corner, with the code running beside it */
+.code-language {
+  float: right;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -1px -6px 0 12px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--muted);
+  font: 12px/1.5 var(--font);
+  user-select: none;
+}
+
+/* The list, unseen over the name, opens where it's clicked */
+.code-language select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.code-language select:disabled {
+  cursor: default;
+}
+
+.code-language:hover:not(:has(select:disabled)),
+.code-language:focus-within {
+  background: var(--chip);
+  color: var(--text);
+}
+
+.code-language:has(select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* "Plain text" shows only while the pointer is over its block, on a screen with a pointer */
+@media (hover: hover) {
+  .code-block:not(:hover) .code-language[data-plain]:not(:focus-within) {
+    opacity: 0;
+  }
+}
+
+/* Code colored by its language, in the label palette, as shared/src/code.js says (the terminal
+   colors it from there). A token inside another carries both classes, so a later rule here wins
+   over an earlier one, as the inner token's color over the outer's. */
+.hljs-comment,
+.hljs-quote {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.hljs-string,
+.hljs-addition {
+  color: var(--green);
+}
+
+.hljs-subst {
+  color: var(--text);
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-variable.language_ {
+  color: var(--purple);
+}
+
+.hljs-regexp,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link,
+.hljs-built_in {
+  color: var(--teal);
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-selector-attr,
+.hljs-selector-class,
+.hljs-selector-pseudo {
+  color: var(--orange);
+}
+
+.hljs-title,
+.hljs-selector-id,
+.hljs-section {
+  color: var(--blue);
+}
+
+.hljs-type,
+.hljs-title.class_ {
+  color: var(--yellow);
+}
+
+.hljs-name,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-deletion {
+  color: var(--red);
+}
+
+.hljs-meta,
+.hljs-meta.hljs-keyword {
+  color: var(--pink);
+}
+
+.hljs-meta.hljs-string {
+  color: var(--green);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong,
+.hljs-section {
+  font-weight: 600;
+}
+
 .prose blockquote {
   border-left: 3px solid var(--line);
   margin-left: 0;
@@ -1379,6 +1662,58 @@ main {
 
 .note-link-brackets {
   color: var(--muted);
+}
+
+/* Links to the web, from Ctrl+K on selected text: the text stays marked while the box under
+   it takes the address. */
+.prose .linking {
+  background: var(--accent-soft);
+  border-radius: 2px;
+}
+
+.web-link-prompt {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: min(340px, calc(100vw - 32px));
+  padding: 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+.web-link-prompt .label-search {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.web-link-prompt .label-search[aria-invalid] {
+  border-color: var(--late);
+}
+
+.web-link-remove {
+  padding: 4px 8px;
+  color: var(--muted);
+}
+
+.web-link-remove:hover {
+  color: var(--late);
+  background: var(--chip);
+}
+
+.web-link-error {
+  flex-basis: 100%;
+  padding: 0 2px;
+  font-size: 13px;
+  color: var(--late);
 }
 
 .link-picker {
@@ -1585,6 +1920,130 @@ main {
   color: var(--accent);
 }
 
+/* Edit HTML and Export, at the end of the bar: shown on hover, or while it's selected or edited */
+.figure-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.figure-block:hover .figure-actions,
+.figure-block:focus-within .figure-actions,
+.figure-block.selected .figure-actions,
+.figure-block.editing .figure-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .figure-actions {
+    opacity: 1;
+  }
+}
+
+.figure-action {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.figure-action svg {
+  pointer-events: none;
+}
+
+.figure-action:hover,
+.figure-action[aria-expanded='true'] {
+  background: var(--chip);
+  color: var(--text);
+}
+
+.figure-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.figure-preview-note {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--chip);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+/* The page's source, edited above its frame */
+.figure-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  cursor: auto;
+}
+
+.figure-source {
+  box-sizing: border-box;
+  width: 100%;
+  height: 320px;
+  min-height: 120px;
+  padding: 8px 10px;
+  font: 12.5px/1.5 ui-monospace, 'JetBrains Mono Variable', monospace;
+  tab-size: 2;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+  resize: vertical;
+}
+
+.figure-source:focus {
+  border-color: var(--accent);
+}
+
+.figure-editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.figure-editor-hint {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.figure-editor-bar button {
+  padding: 3px 10px;
+  color: var(--muted);
+}
+
+.figure-editor-bar button:hover:not(:disabled) {
+  background: var(--chip);
+  color: var(--text);
+}
+
+.figure-editor-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.figure-editor-bar button.primary {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.figure-editor-bar button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--bg);
+  filter: brightness(1.08);
+}
+
 /* While something is dragged, it passes over figures to the note (main.jsx) */
 .dragging .figure-frame {
   pointer-events: none;
@@ -1713,6 +2172,92 @@ main {
 .pin-mark {
   display: flex;
   color: var(--label);
+}
+
+/* A box's Focus button, at the end of its header (in the corner of one without), shown on hover */
+.box-focus {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--muted);
+  opacity: 0;
+}
+
+.note-box:hover .box-focus,
+.box-focus:focus-visible {
+  opacity: 1;
+}
+
+.box-focus:hover {
+  background: var(--chip);
+  color: var(--text);
+}
+
+.box-focus + .unpin {
+  margin-left: 0;
+}
+
+.note-box > .box-focus.floating {
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  right: 6px;
+}
+
+@media (hover: none) {
+  .box-focus {
+    opacity: 1;
+  }
+
+  /* Always shown, so the box's first line keeps clear of it */
+  .note-box:has(> .box-focus.floating) .box-editor .prose > :first-child {
+    padding-right: 24px;
+  }
+}
+
+/* Focus mode: one box alone, the left panel put away */
+.app.focus-mode {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app.focus-mode > .overview,
+.app.focus-mode > .splitter {
+  display: none;
+}
+
+.focus-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.focus-exit {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.focus-exit:hover,
+.focus-exit:focus-visible {
+  background: var(--chip);
+  color: var(--text);
+}
+
+.focus-page .note-box.in-focus {
+  margin: 0;
+  padding: 8px 18px 4px 17px;
+}
+
+/* The box's notes fill the window, so a click anywhere below them writes at their end */
+.focus-page .note-box.in-focus .box-editor .prose {
+  min-height: calc(100dvh - 190px);
+  padding: 8px 0 12px;
 }
 
 /* Boxes pinned on earlier days, at the top of a day: the box itself, with the day it's on and a

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MATCH_END, MATCH_START, moveCategory, orderCategories, shortDay, taskPositions, timeOfDay } from '@almanac/shared';
 import { Heatmap } from '../components/Heatmap.jsx';
 import { GripIcon } from '../components/icons.jsx';
+import { PaperSearch, hasPaperSearch } from '../components/PaperSearch.jsx';
 import { TaskInput, TaskRow } from '../components/TaskRow.jsx';
 import { colorProps } from '../lib/color.js';
 import { action, syncNow } from '../lib/db.js';
@@ -70,10 +71,12 @@ const arrowStep = (e) => ({ ArrowUp: -1, ArrowDown: 1 })[e.key];
 // come first, soonest due first, then the ones moved, in the order you set. Categories and tasks
 // move by the grip beside them: drag it, or focus it and press ↑ or ↓. A task dragged among
 // another category's tasks takes that category. The "No category" heading only shows when there
-// are categories to set it apart.
+// are categories to set it apart. The literature box has a paper search, and stays while any
+// task has the category, open or done, so the search does too.
 function TaskList({ today }) {
   const tasks = useQuery('openTasks');
   const saved = useQuery('categoryOrder');
+  const categories = useQuery('categories');
   // A new order of categories, shown until the saved one catches up with it.
   const [pending, setPending] = useState(null);
   // While something is dragged: what ({ category } or { task }), and where it would go
@@ -94,6 +97,8 @@ function TaskList({ today }) {
     if (!byCategory.has(key)) byCategory.set(key, []);
     byCategory.get(key).push(t);
   }
+  const literature = categories?.find(hasPaperSearch);
+  if (literature && !byCategory.has(literature)) byCategory.set(literature, []);
   const named = orderCategories([...byCategory.keys()].filter(Boolean), order ?? []);
 
   useEffect(() => {
@@ -110,8 +115,8 @@ function TaskList({ today }) {
     if (grip && document.activeElement !== grip) grip.focus();
   });
 
-  if (!tasks || !order) return null;
-  if (!tasks.length) return <p className="empty">No open tasks.</p>;
+  if (!tasks || !order || !categories) return null;
+  if (!byCategory.size) return <p className="empty">No open tasks.</p>;
   const names = byCategory.has('') ? [...named, ''] : named;
   const scroller = () => listRef.current.closest('.overview');
 
@@ -223,6 +228,7 @@ function TaskList({ today }) {
               <h2>{name || 'No category'}</h2>
             </div>
           )}
+          {hasPaperSearch(name) && <PaperSearch category={name} tasks={byCategory.get(name)} />}
           <ul className="task-list">
             {byCategory.get(name).map((t) => (
               <TaskRow

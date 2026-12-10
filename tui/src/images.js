@@ -113,11 +113,17 @@ export function openFile(file, id, dir) {
   const saved = path.join(dir, `${id}.${EXTENSIONS[file.type] ?? 'img'}`);
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(saved)) fs.writeFileSync(saved, file.bytes);
+  return { saved, opened: openExternally(saved) };
+}
+
+// Opens a file or a web address in the system's app for it (a web address in the browser).
+// False when there's nothing to open it with: over SSH, say, with no display.
+export function openExternally(target) {
   const opener = { darwin: 'open', linux: 'xdg-open', freebsd: 'xdg-open', openbsd: 'xdg-open' }[process.platform];
   const display = process.platform !== 'linux' || process.env.DISPLAY || process.env.WAYLAND_DISPLAY;
-  if (!opener || !display) return { saved, opened: false };
-  const child = spawn(opener, [saved], { detached: true, stdio: 'ignore' });
+  if (!opener || !display) return false;
+  const child = spawn(opener, [target], { detached: true, stdio: 'ignore' });
   child.on('error', () => {});
   child.unref();
-  return { saved, opened: true };
+  return true;
 }

@@ -4,7 +4,7 @@ import { graphemes, piece, width } from '../text.js';
 
 // A day's journal, read from the same Yjs document TipTap edits in the browser, as the blocks
 // the terminal draws, in order. Each is one of:
-//   { kind: 'text', style: 'paragraph' | 'heading' | 'code', level, inline, marker, indent, quote, editable }
+//   { kind: 'text', style: 'paragraph' | 'heading' | 'code', level, language, inline, marker, indent, quote, editable }
 //   { kind: 'task', id }
 //   { kind: 'image', file, alt, width, height }
 //   { kind: 'figure', file, title }: an HTML page, which the web shows in place
@@ -14,9 +14,9 @@ import { graphemes, piece, width } from '../text.js';
 // and has `el`, its element, and `key`, which stays the same while the element does. `inline` is
 // a list of { text, marks, from }, { math, from } (a formula in the line) and { text, link, from }
 // (a link to a day or a box, by its id), `from` being where it starts in the block; `marker` is
-// a list item's "•" or "3.", `indent` how far its list is nested, and `quote` how many quotes
-// it's in. A block of a kind this version doesn't know shows
-// as its text, and can't be written in.
+// a list item's "•" or "3.", `indent` how far its list is nested, `quote` how many quotes it's
+// in, and `language` a code block's language as written ("python"), or null. A block of a kind
+// this version doesn't know shows as its text, and can't be written in.
 export function readJournal(doc) {
   return readBlocks(doc.getXmlFragment(BODY_FIELD).toArray(), {});
 }
@@ -82,7 +82,7 @@ function readBlocks(nodes, at) {
     });
     if (name === 'paragraph') blocks.push(text('paragraph'));
     else if (name === 'heading') blocks.push(text('heading', { level: Number(node.getAttribute('level')) || 1 }));
-    else if (name === 'codeBlock') blocks.push(text('code'));
+    else if (name === 'codeBlock') blocks.push(text('code', { language: node.getAttribute('language') || null }));
     else if (name === 'taskRef') blocks.push({ kind: 'task', id: node.getAttribute('id') ?? null, ...own });
     else if (name === 'blockMath') blocks.push({ kind: 'math', latex: node.getAttribute('latex') ?? '', ...own });
     else if (name === 'horizontalRule') blocks.push({ kind: 'rule', ...own });

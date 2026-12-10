@@ -25,11 +25,16 @@ export function figureTitle(html, fileName = '') {
 const SCRIPTS = /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const CLASSIC = /^((text|application)\/(x-)?(java|ecma)script)?$/i;
 
+// The attribute a script written into a page keeps its address in, so the page's source can show
+// it linked again for editing (linkScripts) and have it written back in on saving.
+const FROM = 'data-almanac-src';
+
 // `html` with the scripts it loads from the web (from a CDN, as artifacts load D3) written into
 // it, so the figure shows offline and on every device. `fetchText(url)` gets a script's text.
 // Only classic scripts are: a module's imports would be read against the wrong address. Scripts
 // that can't be fetched, or would take the page over MAX_FIGURE_BYTES, stay linked; returns
-// { html, linked }, `linked` being their addresses.
+// { html, linked }, `linked` being their addresses. Each script written in keeps its address in
+// a data-almanac-src attribute, which the page doesn't see.
 export async function inlineScripts(html, fetchText) {
   const found = [];
   for (const match of html.matchAll(SCRIPTS)) {
@@ -56,7 +61,7 @@ export async function inlineScripts(html, fetchText) {
   let last = 0;
   found.forEach((s, i) => {
     const text = fetched[i];
-    const tag = text === null ? null : `<script${keepAttributes(s.attrs)}>${escapeScript(text)}</script>`;
+    const tag = text === null ? null : `<script${keepAttributes(s.attrs)} ${FROM}="${escapeAttribute(s.url)}">${escapeScript(text)}</script>`;
     const grows = tag === null ? 0 : byteLength(tag) - byteLength(s.whole);
     if (tag === null || size + grows > MAX_FIGURE_BYTES) {
       linked.push(s.url);
@@ -69,13 +74,37 @@ export async function inlineScripts(html, fetchText) {
   return { html: out + html.slice(last), linked };
 }
 
+// A figure's page as its source, to edit: each script inlineScripts wrote in from the web linked
+// again (<script src="https://...">), so the source shows the page rather than the libraries it
+// uses. Returns { html, scripts }, `scripts` mapping each address to the text that was written
+// in, for writeScriptsBack to put back without fetching it again. Pages put in before scripts
+// kept their addresses show them written in.
+export function linkScripts(html) {
+  const scripts = new Map();
+  const out = html.replace(SCRIPTS, (whole, attrs, body) => {
+    const from = attrs === undefined ? null : attribute(attrs, FROM);
+    const url = from && webUrl(decodeEntities(from));
+    if (!url) return whole;
+    scripts.set(url, body);
+    return `<script src="${escapeAttribute(url)}"${keepAttributes(attrs)}></script>`;
+  });
+  return { html: out, scripts };
+}
+
+// An edited page's source (from linkScripts) ready to keep, as inlineScripts makes a new one:
+// the scripts it loads from the web written in, those it had already from `scripts`, and the
+// rest (an address changed or added) fetched by `fetchText`. Returns { html, linked }.
+export function writeScriptsBack(html, scripts, fetchText) {
+  return inlineScripts(html, (url) => (scripts.has(url) ? scripts.get(url) : fetchText(url)));
+}
+
 // The hosts of addresses, each once, for saying which scripts stayed linked.
 export const hostsOf = (urls) => [...new Set(urls.map((url) => new URL(url).host))];
 
-// A script's other attributes once its text is written in: no src, and nothing about fetching it.
-// defer and async mean nothing to a script written in, which runs where it stands; a library from a
-// CDN doesn't mind.
-const DROPPED = new Set(['src', 'integrity', 'crossorigin', 'referrerpolicy', 'defer', 'async', 'fetchpriority']);
+// A script's other attributes once its text is written in (no src, and nothing about fetching it),
+// or when it's linked again (not where it came from). defer and async mean nothing to a script
+// written in, which runs where it stands; a library from a CDN doesn't mind.
+const DROPPED = new Set(['src', 'integrity', 'crossorigin', 'referrerpolicy', 'defer', 'async', 'fetchpriority', FROM]);
 function keepAttributes(attrs) {
   let out = '';
   for (const [whole, name] of attrs.matchAll(/\s*([^\s"'>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g)) {
@@ -83,6 +112,8 @@ function keepAttributes(attrs) {
   }
   return out;
 }
+
+const escapeAttribute = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
 // A script's text, made safe to sit between <script> and </script>: "</script" in it (in a
 // string, say) would end the element early. "<\/script" means the same in a string or a regex.

@@ -6,6 +6,7 @@ import { REFRESH_MINUTES, calendarLinks, createCalendarReader } from './calendar
 import { openDatabase } from './db.js';
 import { FetchError, fetchImage } from './images.js';
 import { createSyncStore, SyncError, UNUSED_FILE_DAYS } from './store.js';
+import { PaperError, lookupPaper, paperRef, searchPapers } from '@almanac/shared';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -89,6 +90,37 @@ app.get('/api/image', async (req, res) => {
     if (err instanceof FetchError) return res.status(422).json({ error: err.message });
     console.error('image fetch failed', err);
     res.status(500).json({ error: 'Fetching it failed.' });
+  }
+});
+
+// The paper a link in the task box names (on arXiv, by DOI or on ADS), to name the task for it:
+// { citation, title, authors, year }. Looking up ADS links needs ADS_API_TOKEN, an ADS API token.
+app.get('/api/paper', async (req, res) => {
+  try {
+    const ref = paperRef(String(req.query.link ?? '').trim());
+    if (!ref) throw new PaperError('That isn’t a link to a paper on arXiv, by DOI or on ADS.');
+    const { citation, title, authors, year } = await lookupPaper(ref, { adsToken: process.env.ADS_API_TOKEN || null });
+    res.set('Cache-Control', 'no-store');
+    res.json({ citation, title, authors, year });
+  } catch (err) {
+    if (err instanceof PaperError) return res.status(422).json({ error: err.message });
+    console.error('paper lookup failed', err);
+    res.status(500).json({ error: 'Looking it up failed.' });
+  }
+});
+
+// Papers matching words from a title, authors' names or a year, for the search in the literature
+// box: { source, papers, missing } (see searchPapers). On ADS with ADS_API_TOKEN, else on arXiv
+// and Crossref.
+app.get('/api/papers', async (req, res) => {
+  try {
+    const found = await searchPapers(String(req.query.q ?? '').slice(0, 500), { adsToken: process.env.ADS_API_TOKEN || null });
+    res.set('Cache-Control', 'no-store');
+    res.json(found);
+  } catch (err) {
+    if (err instanceof PaperError) return res.status(422).json({ error: err.message });
+    console.error('paper search failed', err);
+    res.status(500).json({ error: 'The search failed.' });
   }
 });
 

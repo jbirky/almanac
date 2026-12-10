@@ -10,7 +10,8 @@ export const COUNT_SLOT = 5;
 
 export const chipPiece = (name, theme) => piece(` ${name} `, { fg: theme.accent, bg: theme.accentSoft });
 
-// A task as one line `w` columns wide: its box, title, subtasks done, category and due date.
+// A task as one line `w` columns wide: its box, title (with ↗ when it links to a page, such as
+// its paper's), subtasks done, category and due date.
 // `day` is the date the list is about: a due date equal to it shows only on the cursor's line,
 // as the web shows it only on hover, and so does the category with `quietCategory` (in a list
 // already grouped by category), there only if the title still fits beside it. `title`, in place
@@ -35,10 +36,11 @@ export function taskLine(task, { w, theme, today, day = null, quietCategory = fa
     if (date || tail.length) tail.push(piece(' '.repeat(DATE_SLOT - (date ? width(date.text) : 0))), ...(date ? [date] : []));
     return tail;
   };
-  const room = (tail) => w - lineWidth(head) - lineWidth(tail) - (tail.length ? 2 : 0);
+  const mark = task.link && title === null ? [piece(' ↗', { fg: theme.muted })] : [];
+  const room = (tail) => w - lineWidth(head) - lineWidth(mark) - lineWidth(tail) - (tail.length ? 2 : 0);
   let tail = tailWith(Boolean(task.category) && (!quietCategory || cursor));
   if (quietCategory && lineWidth(name) > room(tail)) tail = tailWith(false);
-  const shown = truncate(name, Math.max(1, room(tail)));
+  const shown = [...truncate(name, Math.max(1, room(tail))), ...mark];
   return [...head, ...shown, piece(' '.repeat(Math.max(0, w - lineWidth(head) - lineWidth(shown) - lineWidth(tail)))), ...tail];
 }
 

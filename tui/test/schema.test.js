@@ -211,6 +211,30 @@ describe('what the terminal writes, opened in the web editor', () => {
     expect(shown.content[7].content[0].text).toBe('Prices such as $5 and $10 stay text.');
   });
 
+  it('a code block in a language, written in, keeps its language and its lines', async () => {
+    const w = journal((j) => {
+      j.begin();
+      j.type('The fit:');
+      // As the web writes one: "```python " on a line of its own.
+      j.edit(() => {
+        const code = element('codeBlock', { language: 'python' });
+        j.fragment.insert(1, [code]);
+        code.insert(0, [new Y.XmlText('def fit(x):')]);
+        return { caret: { el: code, offset: 'def fit(x):'.length } };
+      });
+      j.enter();
+      j.type('    return x ** 2  # `not` **marks**');
+      j.paste('\nprint(fit(3))');
+    });
+    const shown = await expectLoadsAsWritten(w.doc);
+    expect(shown.content.map((b) => b.type)).toEqual(['paragraph', 'codeBlock', 'paragraph']);
+    expect(shown.content[1]).toEqual({
+      type: 'codeBlock',
+      attrs: { language: 'python' },
+      content: [{ type: 'text', text: 'def fit(x):\n    return x ** 2  # `not` **marks**\nprint(fit(3))' }],
+    });
+  });
+
   it('blocks moved into, out of and past boxes, and boxes moved and unwrapped', async () => {
     const w = journal((j) => {
       j.begin();

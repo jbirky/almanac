@@ -8,11 +8,13 @@ import { Document } from '@tiptap/extension-document';
 import { Placeholder } from '@tiptap/extensions';
 import { BODY_FIELD, NOTE_BOX, newId } from '@almanac/shared';
 import { action } from '../../lib/db.js';
+import { CodeBlock } from './CodeBlock.jsx';
 import { FigureBlock } from './Figure.jsx';
 import { ImageBlock } from './Image.jsx';
 import { NoteLink } from './Link.jsx';
 import { BlockEquation, InlineEquation } from './Math.jsx';
 import { TaskBlock } from './TaskBlock.jsx';
+import { WebLinkPrompt, WebLinkShortcut } from './WebLink.jsx';
 
 // Boxes added in this tab whose editor takes focus as soon as it shows.
 const focusOnShow = new Set();
@@ -110,14 +112,15 @@ export function removeBox(doc, box) {
 }
 
 // Edits one notes box on its own, outside its day's journal. Task blocks typed here belong to
-// the day's note and start with no due date.
-export function BoxEditor({ box, noteId, ensure, day, label, onRemove }) {
+// the day's note and start with no due date. `autoFocus` puts the cursor at its end at once.
+export function BoxEditor({ box, noteId, ensure, day, label, onRemove, autoFocus = false }) {
   const editor = useEditor(
     {
       extensions: [
         // Collaboration brings its own undo. A box's last block can be a task, as in the journal.
-        StarterKit.configure({ undoRedo: false, document: false, trailingNode: false }),
+        StarterKit.configure({ undoRedo: false, document: false, trailingNode: false, codeBlock: false }),
         BoxDocument,
+        CodeBlock,
         Collaboration.configure({ fragment: box }),
         Placeholder.configure({ placeholder: 'Notes' }),
         TaskBlock.configure({
@@ -128,6 +131,7 @@ export function BoxEditor({ box, noteId, ensure, day, label, onRemove }) {
           },
         }),
         NoteLink,
+        WebLinkShortcut,
         InlineEquation,
         BlockEquation,
         ImageBlock,
@@ -142,8 +146,15 @@ export function BoxEditor({ box, noteId, ensure, day, label, onRemove }) {
   );
 
   useEffect(() => {
-    if (editor && focusOnShow.delete(box)) editor.commands.focus('end');
+    if (editor && (focusOnShow.delete(box) || autoFocus)) editor.commands.focus('end');
+    // Only as it shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, box]);
 
-  return <EditorContent editor={editor} className="box-editor" />;
+  return (
+    <>
+      <EditorContent editor={editor} className="box-editor" />
+      <WebLinkPrompt editor={editor} />
+    </>
+  );
 }

@@ -139,13 +139,23 @@ export function createActions(core, { now = () => new Date().toISOString() } = {
       );
     },
 
-    // A task from the task box, already parsed, with its category in the same batch.
-    captureTask({ title, due = null, category = null }) {
+    // A task from the task box, already parsed, with its category and link (a paper's page, say)
+    // in the same batch.
+    captureTask({ title, due = null, category = null, link = null }) {
       return core.write(() => {
         const id = actions.createItem({ type: 'task', title, due });
         if (category) actions.setCategory(id, category);
+        if (link) actions.setTaskLink(id, link);
         return id;
       });
+    },
+
+    // The web address a task links to, such as the paper it's about; null removes it.
+    setTaskLink(id, link) {
+      const row = `${id}/link`;
+      core.mutate(
+        link ? cells('props', row, { item_id: id, key: 'link', value: JSON.stringify(link), deleted: 0 }) : cells('props', row, { deleted: 1 }),
+      );
     },
 
     // A label for notes boxes. Its id normally comes from its name (labelId), so creating one

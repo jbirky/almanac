@@ -8,7 +8,9 @@ import { LABEL_COLORS, NOTE_BOX, linkId, newId, resolveLabel as resolveNamedLabe
 import { action } from '../../lib/db.js';
 import { colorProps, readableShades } from '../../lib/color.js';
 import { isDark } from '../../lib/settings.js';
+import { enterFocus } from '../../lib/focus.js';
 import { navigate, useDebounced, useQuery } from '../../lib/hooks.js';
+import { FocusButton } from '../FocusButton.jsx';
 import { GripIcon, PinIcon } from '../icons.jsx';
 import { Backlinks } from './Link.jsx';
 
@@ -297,14 +299,17 @@ function NoteBoxView({ node, editor, getPos, updateAttributes, extension }) {
     focusNotes();
   };
 
-  // Pin the box to the days after this one, or unpin it from all of them. A box from before
-  // boxes had ids gets one first.
+  // The box's id; a box from before boxes had ids gets one first.
+  const boxId = () => {
+    if (node.attrs.id) return node.attrs.id;
+    const id = newId();
+    updateAttributes({ id });
+    return id;
+  };
+
+  // Pin the box to the days after this one, or unpin it from all of them.
   const togglePin = () => {
-    let id = node.attrs.id;
-    if (!id) {
-      id = newId();
-      updateAttributes({ id });
-    }
+    const id = boxId();
     if (pinned) action.unpinBox(day, id, day);
     else action.pinBox(day, id);
     close();
@@ -358,6 +363,7 @@ function NoteBoxView({ node, editor, getPos, updateAttributes, extension }) {
           </span>
         )}
         {day && node.attrs.id && <Backlinks id={linkId(day, node.attrs.id)} className="box-backlinks" />}
+        {day && <FocusButton onClick={() => enterFocus(day, boxId())} />}
         {picking && (
           <LabelPicker
             labels={labels ?? []}

@@ -7,7 +7,7 @@ import * as Y from 'yjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { BODY_FIELD, addDays, journalId, localDate, shortDay } from '@almanac/shared';
+import { BODY_FIELD, PaperError, addDays, journalId, localDate, shortDay } from '@almanac/shared';
 import { requestHandler } from '../src/commands.js';
 import { serveControl } from '../src/control.js';
 import { createMcpServer, readDate } from '../src/mcp.js';
@@ -24,12 +24,12 @@ afterEach(async () => {
 });
 
 // A copy on this machine that knows its server, and an MCP client talking to the server for it.
-async function connect({ fetchText = async () => 'window.d3 = {};' } = {}) {
+async function connect({ fetchText = async () => 'window.d3 = {};', lookupPaper } = {}) {
   const p = tempPaths();
   cleanups.push(p.done);
   const http = await serveHttp();
   cleanups.push(http.close);
-  const mcp = createMcpServer({ paths: p, server: http.url, fetchText });
+  const mcp = createMcpServer({ paths: p, server: http.url, fetchText, lookupPaper });
   const client = new Client({ name: 'test', version: '1.0.0' });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await Promise.all([mcp.connect(serverSide), client.connect(clientSide)]);
@@ -76,7 +76,7 @@ describe('almanac as an MCP server', () => {
     expect(nodes.map((n) => n.nodeName)).toEqual(['paragraph', 'paragraph', 'figure', 'figure', 'paragraph']);
     expect(nodes[2].getAttribute('title')).toBe('Band Kernels');
     const page = Buffer.from(browser.queries.file(nodes[2].getAttribute('file')).bytes).toString('utf8');
-    expect(page).toContain('<script>window.d3 = {};</script>');
+    expect(page).toContain(`<script data-almanac-src="${D3}">window.d3 = {};</script>`);
 
     const read = await call('read_day', { date: day });
     expect(read).toContain('## Journal\n\nFit the band model.\n\nIt converged.\n\n[interactive figure: Band Kernels]\n\n[interactive figure: Kernels, wider bands]');
@@ -149,6 +149,31 @@ describe('almanac as an MCP server', () => {
     expect(await call('add_task', { text: 'reply to referee #paper' })).toContain('Added reply to referee · paper');
     expect(tui.queries.openTasks().map((t) => t.title)).toEqual(['reply to referee']);
     expect(await call('read_day')).toContain('From Claude.\n\n[interactive figure: Band Kernels]');
+  });
+
+  it('names a task for the paper it links to, keeps the link, and says when it couldn’t look one up', async () => {
+    const lookupPaper = async (ref) => {
+      if (ref.id === '1706.03762') return { citation: 'Vaswani et al. 2017, Attention Is All You Need' };
+      throw new PaperError('arXiv has no paper 2501.99999.');
+    };
+    const { http, call } = await connect({ lookupPaper });
+    expect(await call('add_task', { text: 'https://arxiv.org/abs/1706.03762 #toread' })).toBe(
+      'Added Vaswani et al. 2017, Attention Is All You Need · toread (a new category).',
+    );
+    expect(await call('add_task', { text: 'skim arXiv:2501.99999 #toread' })).toBe(
+      'Added skim arXiv:2501.99999 · toread. Couldn’t look up the paper (arXiv has no paper 2501.99999), so it’s named arXiv:2501.99999.',
+    );
+    expect(await call('list_tasks')).toBe(
+      '## toread\n- [ ] skim arXiv:2501.99999 · https://arxiv.org/abs/2501.99999 · toread\n' +
+        '- [ ] Vaswani et al. 2017, Attention Is All You Need · https://arxiv.org/abs/1706.03762 · toread',
+    );
+    // The link goes to the server with the task, for the web app to open.
+    const browser = makeDevice(http.server);
+    await browser.sync();
+    expect(browser.queries.openTasks().map((t) => [t.title, t.link])).toContainEqual([
+      'Vaswani et al. 2017, Attention Is All You Need',
+      'https://arxiv.org/abs/1706.03762',
+    ]);
   });
 
   it('reads dates as written or in words, past ones included', () => {

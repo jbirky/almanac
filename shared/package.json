@@ -6,11 +6,13 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./code": "./src/code.js"
   },
   "dependencies": {
     "chrono-node": "^2.10.3",
     "ical.js": "^2.2.1",
+    "lowlight": "^3.3.0",
     "yjs": "^13.6.33"
   }
 }

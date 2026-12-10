@@ -6,7 +6,7 @@ import { render } from 'ink';
 import chalk from 'chalk';
 import Database from 'better-sqlite3';
 import { adaptBetterSqlite, createQueries, eventTime, fullDay, hostsOf, localDate, normalizeServerUrl, relativeDay } from '@almanac/shared';
-import { addTask, attachFiles, dayReport, describeTask, fileSize, logText, requestHandler } from './commands.js';
+import { addTask, attachFiles, dayReport, describeTask, fileSize, findTaskPaper, logText, paperNote, requestHandler } from './commands.js';
 import { checkServer, locations, readConfig, writeConfig } from './config.js';
 import { serveControl } from './control.js';
 import { CopyError, withCopy } from './copy.js';
@@ -192,14 +192,17 @@ async function main(argv) {
   if (command === 'add') {
     const text = rest.join(' ').trim();
     if (!text) throw new Failure('Give the task as text: almanac add "submit abstract fri #paper"');
-    const { task, status } = await withCopy(paths, server, { cmd: 'add', text }, async (replica) => {
+    const paper = await findTaskPaper(text);
+    const citation = paper?.citation ?? null;
+    const { task, status } = await withCopy(paths, server, { cmd: 'add', text, citation }, async (replica) => {
       try {
-        return { task: addTask(replica, text), status: await replica.sync() };
+        return { task: addTask(replica, text, null, { citation }), status: await replica.sync() };
       } catch (err) {
         throw new Failure(err.message);
       }
     });
     console.log(`Added ${describeTask(task, today)}${task.isNew ? ' (a new category)' : ''}`);
+    if (paper?.error) console.log(paperNote(paper).trim());
     if (status && !syncReport(status, server).ok) console.log('It’s saved on this machine, and goes to the server with the next sync.');
     return;
   }

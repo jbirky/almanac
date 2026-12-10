@@ -16,6 +16,8 @@ const TASK_SELECT = `SELECT i.id, i.title, i.status, i.due, i.done_at, i.created
    WHERE p.item_id = i.id AND p.key = 'category' AND p.deleted = 0 AND json_valid(p.value)) AS category,
   (SELECT json_extract(p.value, '$') FROM props p
    WHERE p.item_id = i.id AND p.key = 'position' AND p.deleted = 0 AND json_valid(p.value)) AS position,
+  (SELECT json_extract(p.value, '$') FROM props p
+   WHERE p.item_id = i.id AND p.key = 'link' AND p.deleted = 0 AND json_valid(p.value)) AS link,
   (SELECT COUNT(*) ${SUBTASKS_OF_I}) AS subtasks,
   (SELECT COUNT(*) ${SUBTASKS_OF_I} AND s.status = 'done') AS subtasks_done
   FROM items i`;

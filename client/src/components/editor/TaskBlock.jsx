@@ -5,7 +5,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
 import { NOTE_BOX, newId } from '@almanac/shared';
 import { action } from '../../lib/db.js';
 import { useDebounced, useQuery, useToday } from '../../lib/hooks.js';
-import { CategoryChip, DateChip } from '../TaskRow.jsx';
+import { CategoryChip, DateChip, TaskLink } from '../TaskRow.jsx';
 import { GripIcon, TrashIcon } from '../icons.jsx';
 import { SubtaskChip, SubtaskList, useSubtasksOpen } from '../Subtasks.jsx';
 
@@ -287,6 +287,7 @@ function TaskBlockView({ node, editor, getPos, extension }) {
           onKeyDown={onKeyDown}
           aria-label="Task title"
         />
+        {task?.link && <TaskLink href={task.link} />}
         {task && <SubtaskChip task={task} isOpen={subtasksOpen} />}
         {task && <CategoryChip value={task.category} onChange={(name) => action.setCategory(id, name)} />}
         <span className="date-slot">

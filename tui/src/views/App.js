@@ -6,6 +6,7 @@ import * as chrono from 'chrono-node';
 import {
   LABEL_COLORS,
   addDays,
+  findPaperLink,
   linkId,
   linkText,
   localDate,
@@ -18,13 +19,15 @@ import {
   resolveLabel,
   sameLabel,
   shortDay,
+  shortRef,
   taskPositions,
+  titleWithPaper,
   weekday,
 } from '@almanac/shared';
-import { addTask, describeTask } from '../commands.js';
+import { addTask, describeTask, findTaskPaper, paperNote } from '../commands.js';
 import { readJson, writeJson } from '../config.js';
 import { useJournals, useQuery, useReplica, useSyncStatus, useToday } from '../hooks.js';
-import { imageLines, openFile } from '../images.js';
+import { imageLines, openExternally, openFile } from '../images.js';
 import { editLine, inputPieces, inputText, insertText, lineInput } from '../input.js';
 import { caretFromRel, caretToRel } from '../journal/caret.js';
 import { insertBox, isBox, isElement, newParagraph, textLength, unwrapBox } from '../journal/doc.js';
@@ -172,12 +175,15 @@ function readDate(text, now = new Date()) {
 }
 
 // A task-box line as it reads as a task: its title, due date and category, with "new" on a
-// category no task has yet.
+// category no task has yet. A paper's link shows by its short name, with ↗: Enter looks it up.
 function capturePreview(text, categories, today, theme) {
   if (!text.trim()) return null;
   const parsed = parseCapture(text);
   const category = parsed.category ? matchCategory(parsed.category, categories) : null;
-  const out = [piece(parsed.title || 'No title yet', { fg: parsed.title ? theme.muted : theme.faint })];
+  const paper = findPaperLink(parsed.title);
+  const title = paper ? titleWithPaper(parsed.title, paper) : parsed.title;
+  const out = [piece(title || 'No title yet', { fg: title ? theme.muted : theme.faint })];
+  if (paper) out.push(piece(' ↗', { fg: theme.accent }));
   if (parsed.due) out.push(piece('  '), piece(` ${relativeDay(parsed.due, today)} `, { fg: theme.text, bg: theme.chip }));
   if (category) {
     out.push(piece(' '), chipPiece(category, theme));
@@ -1141,6 +1147,9 @@ export function App({ theme, paths, showBacklinks = true }) {
     if (task.missing) return key.return || (ch && 'xrcdsAD '.includes(ch)) ? notice('This task hasn’t synced to this machine yet.') : undefined;
     if (ch === 'x' || ch === ' ') return writable() && act('setTaskStatus', task.id, task.status === 'open' ? 'done' : 'open');
     if (ch === 'r') return writable() && startInput({ kind: 'rename', key: `${stop.key}#title`, line: lineInput(task.title ?? ''), target: task });
+    if (ch === 'f' && task.link) {
+      return notice(openExternally(task.link) ? `Opened ${task.link} in your browser.` : `No display to open it on here: ${task.link}`);
+    }
     if (key.return) {
       const day = replica.queries.taskDay((sub ? parent : task).id);
       if (!day) return notice(`“${name}” isn’t written in a journal or due on a day.`);
@@ -1182,13 +1191,21 @@ export function App({ theme, paths, showBacklinks = true }) {
     const close = (patch = {}) => set({ input: null, ...patch });
     if (kind === 'capture' || kind === 'dueAdd') {
       if (!text) return close();
-      try {
-        const task = addTask(replica, text, kind === 'dueAdd' ? st.day : null);
-        set({ input: { ...st.input, line: lineInput('') } });
-        return notice(`Added ${describeTask(task, today)}${task.isNew ? ' (new category)' : ''}`);
-      } catch (err) {
-        return notice(err.message, 'warn');
-      }
+      const due = kind === 'dueAdd' ? st.day : null;
+      const add = (paper = null) => {
+        try {
+          const task = addTask(replica, text, due, { citation: paper?.citation });
+          return notice(`Added ${describeTask(task, today)}${task.isNew ? ' (new category)' : ''}.${paperNote(paper)}`, paper?.error ? 'warn' : 'info');
+        } catch (err) {
+          return notice(err.message, 'warn');
+        }
+      };
+      set({ input: { ...st.input, line: lineInput('') } });
+      // A paper's link is looked up first, to name the task for the paper; the box is free meanwhile.
+      const paper = findPaperLink(parseCapture(text).title);
+      if (!paper) return add();
+      notice(`Looking up ${shortRef(paper)}…`);
+      return void findTaskPaper(text).then(add);
     }
     if (kind === 'search') return close({ pane: 'tasks' });
     if (kind === 'goto') {
@@ -1572,12 +1589,13 @@ function hintsFor(s, input, stop, searching, narrow) {
   if (kind === 'labelDay') return [['Enter', 'open day'], ['[ ]', 'label'], ['L', 'pick label'], ['e', 'edit label'], ['i', 'write'], ...keys];
   if (kind === 'labelAdd') return [['Enter', 'add a box today'], ['[ ]', 'label'], ['L', 'pick label'], ...keys];
   if (kind === 'labelMore') return [['Enter', 'older days'], ...keys];
-  if (kind === 'task' && own) return [['x', 'done'], ['c', 'category'], ['d', 'date'], ['s', 'subtasks'], ['Alt+↑↓', 'move'], ['i', 'write'], ...labelKeys, ...keys];
+  const taskLink = stop?.data?.task?.link ? [['f', 'open link']] : [];
+  if (kind === 'task' && own) return [['x', 'done'], ...taskLink, ['c', 'category'], ['d', 'date'], ['s', 'subtasks'], ['Alt+↑↓', 'move'], ['i', 'write'], ...labelKeys, ...keys];
   if (kind === 'task') {
     const move = s.pane === 'tasks' ? [['Alt+↑↓', 'move']] : [];
-    return [['x', 'done'], ['c', 'category'], ['d', 'date'], ['s', 'subtasks'], ...move, ['Enter', 'its day'], ...keys];
+    return [['x', 'done'], ...taskLink, ['c', 'category'], ['d', 'date'], ['s', 'subtasks'], ...move, ['Enter', 'its day'], ...keys];
   }
-  if (kind === 'subtask') return [['x', 'done'], ['r', 'rename'], ['D', 'delete'], ...keys];
+  if (kind === 'subtask') return [['x', 'done'], ...taskLink, ['r', 'rename'], ['D', 'delete'], ...keys];
   if (kind === 'category') return [['Alt+↑↓', 'move category'], ['j k', 'move'], ...keys];
   if (kind === 'result') return [['Enter', 'open day'], ['j k', 'move'], ['Esc', 'clear'], ...keys];
   if (kind === 'addSubtask' || kind === 'dueAdd') return [['Enter', 'add a task'], ...keys];

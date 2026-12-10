@@ -4,9 +4,11 @@ import { Notices } from './components/Notices.jsx';
 import { PANEL, Splitter } from './components/Splitter.jsx';
 import { ViewSwitch } from './components/ViewSwitch.jsx';
 import { DayPage } from './views/DayPage.jsx';
+import { FocusPage } from './views/FocusPage.jsx';
 import { LabelPage, pickLabel } from './views/LabelPage.jsx';
 import { Overview } from './views/Overview.jsx';
 import { SettingsPage } from './views/SettingsPage.jsx';
+import { exitFocus } from './lib/focus.js';
 import { navigate, useQuery, useRoute, useToday } from './lib/hooks.js';
 import { startWidget } from './lib/widget.js';
 
@@ -29,7 +31,8 @@ const isTyping = (el) => el instanceof Element && el.closest('input, textarea, [
 // Two panels: the calendar and open tasks on the left, the journal on the right, either one
 // day (#/2026-10-20, or today without one) or one label's boxes across days (#/label/<id>, or
 // the label used most recently without one); or the settings (#/settings) in its place. On a phone only the journal fits, and the left
-// panel slides over it on demand.
+// panel slides over it on demand. In focus mode (#/2026-10-20?focus=<box id>) one notes box has
+// the whole window, the left panel put away.
 export function App() {
   const today = useToday();
   const { parts, params } = useRoute();
@@ -45,6 +48,10 @@ export function App() {
   const day = view === 'day' ? routeDay : lastDay;
   // A link opens a day at a box, or a backlink at the link (#/2026-10-20?box=<id>, ?link=<id>).
   const focus = params.get('box') ? { box: params.get('box') } : params.get('link') ? { link: params.get('link') } : null;
+  const focusBox = view === 'day' ? params.get('focus') : null;
+  // For the keys: the box in focus mode, if any, and its page's day.
+  const focusMode = useRef(null);
+  focusMode.current = focusBox ? { day, id: focusBox } : null;
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [panelWidth, setPanelWidth] = useState(savedWidth);
   const addRef = useRef(null);
@@ -66,13 +73,21 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e) => {
+      const focusing = focusMode.current;
+      // In focus mode the left panel is put away, so its keys wait until Esc leaves it.
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        // Not one the notes took, to link the text selected in them.
+        if (focusing || e.defaultPrevented) return;
         e.preventDefault();
         showOverview(() => addRef.current);
       } else if (e.key === '/' && !isTyping(e.target)) {
+        if (focusing) return;
         e.preventDefault();
         showOverview(() => searchRef.current);
       } else if (e.key === 'Escape') {
+        // Not an Esc that closes a picker or stops editing a formula, from that one's own field.
+        // (ProseMirror marks every Esc in the notes as handled, so that can't tell.)
+        if (focusing && !(e.target instanceof Element && e.target.closest('input, textarea, select'))) exitFocus(focusing.day, focusing.id);
         setOverviewOpen(false);
       }
     };
@@ -111,7 +126,7 @@ export function App() {
   };
 
   return (
-    <div className={`app${overviewOpen ? ' overview-open' : ''}`} style={{ '--panel-width': `${panelWidth}px` }}>
+    <div className={`app${overviewOpen ? ' overview-open' : ''}${focusBox ? ' focus-mode' : ''}`} style={{ '--panel-width': `${panelWidth}px` }}>
       <Overview
         day={day}
         today={today}
@@ -135,6 +150,8 @@ export function App() {
             onSelect={select}
             onShowCalendar={showCalendar}
           />
+        ) : focusBox ? (
+          <FocusPage key={`${day}/${focusBox}`} day={day} today={today} id={focusBox} />
         ) : (
           <DayPage key={day} day={day} today={today} views={views} onSelect={select} onShowCalendar={showCalendar} focus={focus} />
         )}

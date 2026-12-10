@@ -1,4 +1,5 @@
 import { addDays, eventTime, fullDay, linkId, shortDay } from '@almanac/shared';
+import { highlightCode, languageOf, tokenStyle } from '@almanac/shared/code';
 import { textLength } from '../journal/doc.js';
 import { layoutText } from '../journal/layout.js';
 import { latexToUnicode } from '../journal/math.js';
@@ -244,6 +245,23 @@ function blockRows(ctx, rows, key, block, { margin, w, lead, bg, own, date, boxO
   return undefined;
 }
 
+// A code block in a language we know, all of it text (as TipTap keeps one).
+const isCode = (block) => block.style === 'code' && languageOf(block.language) !== null && block.inline.every((part) => typeof part.text === 'string' && !part.atom);
+
+// A code block's text in the colors of its language's syntax, as the web colors it: the label
+// palette's, by the token (shared/src/code.js).
+function codeParts(block, style, theme) {
+  let from = block.inline[0]?.from ?? 0;
+  const text = block.inline.map((part) => part.text).join('');
+  return highlightCode(text, block.language).map((run) => {
+    const look = tokenStyle(run.classes);
+    const fg = look.color === 'muted' ? theme.muted : look.color ? theme.label(look.color).text : style.fg;
+    const part = { text: run.text, from, style: { ...style, fg, italic: look.italic, bold: look.bold } };
+    from += run.text.length;
+    return part;
+  });
+}
+
 // A textblock's rows: a paragraph, heading, list item or code, wrapped to the pane.
 function textRows(ctx, rows, key, block, { margin, w, lead, bg, own, date, boxOnly }) {
   const { theme } = ctx;
@@ -273,7 +291,7 @@ function textRows(ctx, rows, key, block, { margin, w, lead, bg, own, date, boxOn
     const look = shown?.missing ? { fg: theme.faint, strike: true } : { fg: theme.accent, underline: true };
     return { text: shown?.text ?? part.text, from: part.from, atom: true, style: { bold: style.bold, ...look } };
   };
-  const parts = block.inline.map((part) => {
+  const parts = isCode(block) ? codeParts(block, style, theme) : block.inline.map((part) => {
     if (part.link) return link(part);
     if (part.math !== undefined) return { ...formula(part), from: part.from, atom: true };
     return {

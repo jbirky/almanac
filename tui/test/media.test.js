@@ -149,7 +149,7 @@ describe('images', () => {
     expect(figure.getAttribute('title')).toBe('Latitude Band Kernels');
     const file = replica.queries.file(figure.getAttribute('file'));
     expect(file.type).toBe('text/html');
-    expect(Buffer.from(file.bytes).toString('utf8')).toContain('<body><script>window.d3 = {};</script><script src="https://cdn.example.org/gone.js"></script>');
+    expect(Buffer.from(file.bytes).toString('utf8')).toContain(`<body><script data-almanac-src="${d3}">window.d3 = {};</script><script src="https://cdn.example.org/gone.js"></script>`);
     expect(after.nodeName).toBe('paragraph');
   });
 

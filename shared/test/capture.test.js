@@ -24,4 +24,18 @@ describe('quick capture', () => {
       category: 'astro',
     });
   });
+
+  it('reads no date or category inside a web address or a paper’s name', () => {
+    expect(parseCapture('https://ui.adsabs.harvard.edu/abs/2016ApJ...831...20H/abstract fri #toread', WED)).toEqual({
+      title: 'https://ui.adsabs.harvard.edu/abs/2016ApJ...831...20H/abstract',
+      due: '2026-10-16',
+      category: 'toread',
+    });
+    expect(parseCapture('read https://example.com/2025/01/03/post#notes', WED)).toEqual({
+      title: 'read https://example.com/2025/01/03/post#notes',
+      due: null,
+      category: null,
+    });
+    expect(parseCapture('arXiv:2401.12345 by tomorrow', WED)).toEqual({ title: 'arXiv:2401.12345', due: '2026-10-15', category: null });
+  });
 });

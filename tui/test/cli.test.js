@@ -52,7 +52,9 @@ async function journalOn(server) {
   return doc.getXmlFragment(BODY_FIELD).toString();
 }
 
-describe('almanac from the shell', () => {
+// Each test runs almanac several times, a new Node process each time: about a second apiece in a
+// Docker build running every test file at once, so more than the 5 seconds a test gets by default.
+describe('almanac from the shell', { timeout: 20_000 }, () => {
   it('says how to start when it doesn’t know the server or has no copy yet', async () => {
     const p = paths();
     const add = await almanac(p, 'add', 'call the dentist');

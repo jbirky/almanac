@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { matchCategory, parseCapture, relativeDay } from '@almanac/shared';
+import { findPaperLink, matchCategory, parseCapture, relativeDay, shortRef, titleWithPaper } from '@almanac/shared';
 import { action } from '../lib/db.js';
 import { useQuery } from '../lib/hooks.js';
-import { CalendarIcon, TagIcon, TrashIcon } from './icons.jsx';
+import { lookupPaper, usePaper } from '../lib/papers.js';
+import { CalendarIcon, LinkIcon, TagIcon, TrashIcon } from './icons.jsx';
 import { SubtaskChip, SubtaskList, useSubtasksOpen } from './Subtasks.jsx';
 
 // One task: checkbox, title (click to edit), subtasks, category, due date and delete, with its
@@ -49,6 +50,7 @@ export function TaskRow({ task, today, day = today, quietCategory = false, grip 
             {task.title || <span className="muted">Untitled task</span>}
           </span>
         )}
+        {task.link && <TaskLink href={task.link} />}
         <SubtaskChip task={task} isOpen={subtasksOpen} />
         <CategoryChip value={task.category} quiet={quietCategory} onChange={(name) => action.setCategory(task.id, name)} />
         <span className="date-slot">
@@ -62,6 +64,15 @@ export function TaskRow({ task, today, day = today, quietCategory = false, grip 
       </div>
       {subtasksOpen && <SubtaskList parentId={task.id} />}
     </li>
+  );
+}
+
+// The page a task links to (the paper it's about, say), opened in a new tab.
+export function TaskLink({ href }) {
+  return (
+    <a className="task-link" href={href} target="_blank" rel="noreferrer" title={href} aria-label="Open the task's link">
+      <LinkIcon />
+    </a>
   );
 }
 
@@ -228,38 +239,73 @@ function CategoryInput({ value, onDone }) {
 // The one-line task entry: "draft intro fri #paper". Shows the date and category it read
 // from the text before you press Enter, so a stray word read as a date is visible, and so is
 // a category that doesn't exist yet. Without a date in the text, the task is due on `due`.
+// A paper's link in the text (arXiv, DOI, ADS) is looked up, and the task named for the paper
+// ("Vaswani et al. 2017, Attention Is All You Need"), shown under the box, with the link kept.
 export function TaskInput({ inputRef, today, due = null, label = 'New task', placeholder = 'Add a task, e.g. "draft intro fri #paper"' }) {
   const [text, setText] = useState('');
+  // Enter was pressed and the paper is still being looked up.
+  const [adding, setAdding] = useState(false);
   const categories = useQuery('categories');
   const parsed = useMemo(() => (text.trim() ? parseCapture(text) : null), [text]);
+  const paper = useMemo(() => (parsed ? findPaperLink(parsed.title) : null), [parsed]);
+  const found = usePaper(paper?.url);
   const category = parsed?.category ? matchCategory(parsed.category, categories) : null;
   const isNew = category && !categories?.includes(category);
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    if (!parsed?.title) return;
-    action.captureTask({ title: parsed.title, due: parsed.due ?? due, category });
+    if (!parsed?.title || adding) return;
+    const task = { title: parsed.title, due: parsed.due ?? due, category };
+    if (paper) {
+      // Named for the paper, or by its short name (arXiv:2401.12345) if it can't be looked up.
+      setAdding(true);
+      const { citation } = await lookupPaper(paper.url);
+      setAdding(false);
+      task.title = titleWithPaper(parsed.title, paper, citation);
+      task.link = paper.url;
+    }
+    action.captureTask(task);
     setText('');
   };
   return (
     <form className="task-input" onSubmit={submit}>
-      <input
-        ref={inputRef}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder={placeholder}
-        aria-label={label}
-      />
-      {(parsed?.due || category) && (
-        <span className="capture-preview" aria-live="polite">
-          {category && (
-            <span className="category-chip">
-              {category}
-              {isNew && <span className="new"> · new</span>}
-            </span>
-          )}
-          {parsed.due && <span className="date-chip">{relativeDay(parsed.due, today)}</span>}
-        </span>
-      )}
+      <div className="task-input-line">
+        <input
+          ref={inputRef}
+          value={text}
+          readOnly={adding}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={placeholder}
+          aria-label={label}
+        />
+        {(parsed?.due || category) && (
+          <span className="capture-preview" aria-live="polite">
+            {category && (
+              <span className="category-chip">
+                {category}
+                {isNew && <span className="new"> · new</span>}
+              </span>
+            )}
+            {parsed.due && <span className="date-chip">{relativeDay(parsed.due, today)}</span>}
+          </span>
+        )}
+      </div>
+      {paper && <PaperPreview paper={paper} found={found} />}
     </form>
+  );
+}
+
+// Under the task box, what a paper's link in it names: the paper the task will be named for, or
+// why it couldn't be looked up, and the short name it gets then.
+function PaperPreview({ paper, found }) {
+  const name = shortRef(paper);
+  let content;
+  if (found.loading) content = <span className="muted">Looking up {name}…</span>;
+  else if (found.citation) content = <span className="paper-citation" title={found.citation}>{found.citation}</span>;
+  else content = <span className="paper-failed">{found.error} It’ll be named {name}, with its link.</span>;
+  return (
+    <div className="paper-preview" aria-live="polite">
+      <LinkIcon />
+      {content}
+    </div>
   );
 }

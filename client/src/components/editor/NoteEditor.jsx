@@ -8,12 +8,14 @@ import { Placeholder } from '@tiptap/extensions';
 import { BODY_FIELD, NOTE_BOX, linksInDoc } from '@almanac/shared';
 import { action, onChange, query } from '../../lib/db.js';
 import { useQuery } from '../../lib/hooks.js';
+import { CodeBlock } from './CodeBlock.jsx';
 import { FigureBlock } from './Figure.jsx';
 import { ImageBlock } from './Image.jsx';
 import { NoteLink } from './Link.jsx';
 import { BlockEquation, InlineEquation } from './Math.jsx';
 import { NoteBox, addNoteBox, resolveLabel } from './NoteBox.jsx';
 import { TaskBlock } from './TaskBlock.jsx';
+import { WebLinkPrompt, WebLinkShortcut } from './WebLink.jsx';
 
 const REMOTE = 'remote';
 const FLUSH_MS = 1000;
@@ -106,14 +108,17 @@ export function NoteEditor({ noteId, ensure, placeholder, day }) {
 // typed label name into a label id, and `onCreate(id, title, label)` makes a task typed here.
 export function journalExtensions({ doc, placeholder, day, resolveLabel: labelFor, onCreate }) {
   return [
-    StarterKit.configure({ undoRedo: false, document: false }), // Collaboration brings its own undo
+    // Collaboration brings its own undo; our code block colors code by its language.
+    StarterKit.configure({ undoRedo: false, document: false, codeBlock: false }),
     JournalDocument,
+    CodeBlock,
     Collaboration.configure({ document: doc, field: BODY_FIELD }),
     // Marks every empty line, so CSS can also say "Notes" in an empty box.
     Placeholder.configure({ placeholder, includeChildren: true, showOnlyCurrent: false }),
     NoteBox.configure({ resolveLabel: labelFor, day }),
     TaskBlock.configure({ day, onCreate }),
     NoteLink,
+    WebLinkShortcut,
     InlineEquation,
     BlockEquation,
     ImageBlock,
@@ -145,6 +150,7 @@ function Editor({ doc, noteId, ensure, placeholder, day }) {
   return (
     <div className="journal">
       <EditorContent editor={editor} className="note-editor" />
+      <WebLinkPrompt editor={editor} />
       <button className="add-note-box" onClick={() => addNoteBox(editor)}>
         + Notes box
       </button>
