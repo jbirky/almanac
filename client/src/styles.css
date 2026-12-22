@@ -1664,6 +1664,28 @@ main {
   color: var(--muted);
 }
 
+/* The other selections and cursors while there are several (Ctrl+D and the like), drawn like
+   the browser's own, which shows only one. */
+.prose .extra-selection {
+  background: Highlight;
+  color: HighlightText;
+}
+
+.prose .extra-cursor {
+  position: relative;
+}
+
+.prose.ProseMirror-focused .extra-cursor::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  height: 1.2em;
+  border-left: 2px solid var(--accent);
+  pointer-events: none;
+}
+
 /* Links to the web, from Ctrl+K on selected text: the text stays marked while the box under
    it takes the address. */
 .prose .linking {

@@ -13,6 +13,7 @@ import { FigureBlock } from './Figure.jsx';
 import { ImageBlock } from './Image.jsx';
 import { NoteLink } from './Link.jsx';
 import { BlockEquation, InlineEquation } from './Math.jsx';
+import { MultiSelect } from './MultiSelect.jsx';
 import { TaskBlock } from './TaskBlock.jsx';
 import { WebLinkPrompt, WebLinkShortcut } from './WebLink.jsx';
 
@@ -132,6 +133,7 @@ export function BoxEditor({ box, noteId, ensure, day, label, onRemove, autoFocus
         }),
         NoteLink,
         WebLinkShortcut,
+        MultiSelect,
         InlineEquation,
         BlockEquation,
         ImageBlock,

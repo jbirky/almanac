@@ -13,6 +13,7 @@ import { FigureBlock } from './Figure.jsx';
 import { ImageBlock } from './Image.jsx';
 import { NoteLink } from './Link.jsx';
 import { BlockEquation, InlineEquation } from './Math.jsx';
+import { MultiSelect } from './MultiSelect.jsx';
 import { NoteBox, addNoteBox, resolveLabel } from './NoteBox.jsx';
 import { TaskBlock } from './TaskBlock.jsx';
 import { WebLinkPrompt, WebLinkShortcut } from './WebLink.jsx';
@@ -119,6 +120,7 @@ export function journalExtensions({ doc, placeholder, day, resolveLabel: labelFo
     TaskBlock.configure({ day, onCreate }),
     NoteLink,
     WebLinkShortcut,
+    MultiSelect,
     InlineEquation,
     BlockEquation,
     ImageBlock,

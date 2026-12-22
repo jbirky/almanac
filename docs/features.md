@@ -34,6 +34,18 @@ One screen, two panels: a calendar and your open tasks on the left, the journal 
 
 **Keys:** `Ctrl/Cmd+K` jumps to the task box, or, with text selected in the notes, links it to a web address typed in a box under it (on a link, it changes where the link goes or removes it), `/` to search, `Esc` clears search. `Alt+↑`/`Alt+↓` in a task's title in the journal moves it. With the border between the panels focused, `←`/`→` resize them (`Shift` for bigger steps).
 
+**Selecting text in the notes** works as in Sublime Text (`Cmd` for `Ctrl` on a Mac, except with the arrows). With several selections, typing, pasting, Backspace, Enter, `←`/`→`, Home/End and bold, italic, underline or code act on all of them, and copying takes a line from each. They're within one day's journal, or one box on a label's page, and don't reach task titles.
+
+| Keys | |
+|---|---|
+| `Ctrl+D` | Select the word at the cursor; again, the next place it appears too |
+| `Alt+F3` (`Ctrl+Cmd+G` on a Mac) | Select everywhere it appears |
+| `Ctrl+L` | Select the line (the whole paragraph, if it wraps); again, the next one too |
+| `Ctrl+Shift+L` | Split a selection into one on each line |
+| `Ctrl+Alt+↑`/`↓`, or `Alt+Shift+↑`/`↓` | Add a cursor on the line above or below |
+| `Ctrl+Shift+M` | Select what's inside the brackets around the cursor; again, the brackets too |
+| `Esc` | Back to one selection |
+
 **Phone:** the journal fills the screen. Tap the date (or the label's name) to slide the calendar and task list over it.
 
 **Sync:** changes save locally, then push to the server and pull from it every 15 s, when you make an edit, and when the app regains focus. Offline edits merge when you reconnect. A small dot in the bottom-left shows the sync state; it only turns into words when you're offline or something is wrong.
